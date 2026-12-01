@@ -9,7 +9,7 @@ import { isoToZonedInput, zonedTimeToIso } from '@/lib/zonedTime'
 import { isApiError } from '@/api/errors'
 import { taskKeys, useReviewPreview, useReviewResult, useSetIndependentReviewer } from '@/api/tasks'
 import { ErrorCode, GroupRole, TaskReviewDecision, type TaskDetail, type TaskSubmission } from '@/api/types'
-import { Button, Card, FormField, InlineError, LoadingSkeleton, PointsText, Select, StatusChip, Textarea, useToast } from '@/components'
+import { Button, Card, FormField, InlineError, Input, LoadingSkeleton, PointsText, Select, StatusChip, Textarea, useToast } from '@/components'
 import { useT } from '@/i18n'
 import { useFormatters } from '@/lib/timeZoneContext'
 import { useGroup } from '@/app/group/groupContext'
@@ -81,6 +81,8 @@ export function ReviewPanel({ task, target }: { task: TaskDetail; target: TaskSu
   const [nextDate, setNextDate] = useState(proposedInput.date)
   const [nextTime, setNextTime] = useState(proposedInput.time || '17:00')
   const [carryReason, setCarryReason] = useState('')
+  // UI-09: lỗi thiếu kỳ / hạn hiện ngay tại ô của nó, không mượn ô mô tả lỗi
+  const [carryError, setCarryError] = useState<{ cycle?: string; deadline?: string }>({})
   const candidates = (cycles.data?.items ?? []).filter((cycle) => cycle.sequenceNo > task.cycle.sequenceNo && ['OPEN','SCHEDULED'].includes(cycle.status)).sort((a,b) => a.sequenceNo-b.sequenceNo)
   const suggestedCycle = candidates.find((cycle) => proposed && Date.parse(proposed) > Date.parse(cycle.periodStartAt) && Date.parse(proposed) <= Date.parse(cycle.closesAt)) ?? candidates[0]
   const selectedCycle = targetCycle || suggestedCycle?.id
@@ -111,8 +113,10 @@ export function ReviewPanel({ task, target }: { task: TaskDetail; target: TaskSu
     const includeCarryover = withCarryover && values.decision !== TaskReviewDecision.ACCEPTED
     const deadline = includeCarryover ? zonedTimeToIso(nextDate, nextTime, timeZone) : null
     if (includeCarryover && (!deadline || !selectedCycle)) {
-      form.setError('issueDescription', { message: t('workflow.noNext') }); return
+      setCarryError({ cycle: selectedCycle ? undefined : t('workflow.noNext'), deadline: deadline ? undefined : t('workflow.deadlineMissing') })
+      return
     }
+    setCarryError({})
     review.mutate(
       {
         submissionId: target.id,
@@ -214,13 +218,24 @@ export function ReviewPanel({ task, target }: { task: TaskDetail; target: TaskSu
                 </FormField>
               ) : null}
               {isLeader && decision !== TaskReviewDecision.ACCEPTED ? <div className={styles.formStack}>
-                <label><input type="checkbox" checked={withCarryover} onChange={(event) => setWithCarryover(event.target.checked)} />{t('workflow.reviewAndCarry')}</label>
+                <label className={styles.radio}><input type="checkbox" checked={withCarryover} onChange={(event) => setWithCarryover(event.target.checked)} /><span>{t('workflow.reviewAndCarry')}</span></label>
                 {withCarryover ? <>
-                  <label>{t('workflow.targetCycle')}<select value={selectedCycle || ''} onChange={(event) => setTargetCycle(event.target.value)}>
-                    {candidates.map((cycle) => <option key={cycle.id} value={cycle.id}>{cycle.label}</option>)}
-                  </select></label>
-                  <label>{t('workflow.deadline')}<input type="date" value={nextDate} onChange={(event) => setNextDate(event.target.value)} /><input type="time" aria-label={t('workflow.deadline')} value={nextTime} onChange={(event) => setNextTime(event.target.value)} /></label>
-                  <label>{t('taskDetail.carryover.decisionReason')}<Textarea value={carryReason} onChange={(event) => setCarryReason(event.target.value)} /></label>
+                  <FormField label={t('workflow.targetCycle')} required error={carryError.cycle}>
+                    <Select value={selectedCycle || ''} onChange={(event) => setTargetCycle(event.target.value)}>
+                      {candidates.map((cycle) => <option key={cycle.id} value={cycle.id}>{cycle.label}</option>)}
+                    </Select>
+                  </FormField>
+                  <div className={styles.row2}>
+                    <FormField label={t('workflow.deadline')} required error={carryError.deadline}>
+                      <Input type="date" value={nextDate} onChange={(event) => setNextDate(event.target.value)} />
+                    </FormField>
+                    <FormField label={t('workflow.deadlineTime')} required>
+                      <Input type="time" value={nextTime} onChange={(event) => setNextTime(event.target.value)} />
+                    </FormField>
+                  </div>
+                  <FormField label={t('taskDetail.carryover.decisionReason')}>
+                    <Textarea rows={2} value={carryReason} onChange={(event) => setCarryReason(event.target.value)} />
+                  </FormField>
                 </> : <p>{t('workflow.confirmRework')}</p>}
               </div> : null}
               {review.isError ? (

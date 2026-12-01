@@ -60,7 +60,8 @@ function Row({ item }: { item: PointHistoryItem }) {
         <time dateTime={item.occurredAt}>{f.dateTime(item.occurredAt)}</time> · {t('myPoints.history.assignmentNote')}
       </p>
       <StatusChip size="sm" tone="neutral" label={t('myPoints.history.ASSIGNMENT')} />
-      {item.workId && item.task ? (
+      {/* sự kiện phân công không có workId; chỉ cần task để xem lịch sử bàn giao (§8.14) */}
+      {item.task ? (
         <CardActions>
           <ButtonLink variant="secondary" to={paths.task(groupId, item.task.id)}>
             {t('myPoints.tasks.openWork')}

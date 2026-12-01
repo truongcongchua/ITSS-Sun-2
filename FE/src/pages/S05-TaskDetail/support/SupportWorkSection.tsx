@@ -7,7 +7,7 @@ import { paths } from '@/app/routes'
 import { Button, ButtonLink, Icon, InlineError, LoadingSkeleton, StatusChip, useStatusChip, type IconName } from '@/components'
 import { useT } from '@/i18n'
 import { cx } from '@/lib/cx'
-import { ResolveDiscussion, UnableDialog } from './Discussion'
+import { EndHandoffDialog, ResolveDiscussion, UnableDialog } from './Discussion'
 import { WorkHistory, WorkInfo } from './WorkParts'
 import styles from './SupportWork.module.css'
 
@@ -74,6 +74,7 @@ function StateBanner({ work, canResolve }: { work: SupportWork; canResolve: bool
         <p className={styles.bannerTitle}>{title}</p>
         {body ? <p>{body}</p> : null}
         {work.status !== SupportWorkStatus.APPROVED ? <p data-testid="handoff-pending-points">{t('handoff.pendingNoPoints')}</p> : null}
+        {canResolve && work.status !== SupportWorkStatus.NEEDS_DISCUSSION ? <p>{t('supportWork.state.needsDecision')}</p> : null}
         {confirmedBy ? <p>{t('supportWork.state.confirmedBy', { name: confirmedBy })}</p> : null}
         {work.status === SupportWorkStatus.REVISION_REQUESTED && lastIssue ? <p className={styles.prewrap}>{lastIssue}</p> : null}
       </div>
@@ -99,6 +100,7 @@ export function SupportWorkSection({ task }: { task: TaskDetail }) {
   const workId = task.supportWorkId ?? task.lastSupportWorkId ?? null
   const query = useSupportWork(workId)
   const [unableOpen, setUnableOpen] = useState(false)
+  const [ending, setEnding] = useState(false)
 
   if (!workId) return null
   if (query.isPending) return <LoadingSkeleton variant="list" count={1} label={t('states.loading')} />
@@ -109,6 +111,8 @@ export function SupportWorkSection({ task }: { task: TaskDetail }) {
   const work = query.data
   const allowed = new Set(work.allowedActions)
   const canResolve = allowed.has(SupportWorkAction.RESOLVE_DISCUSSION)
+  // khung quyết định đã có sẵn hai lựa chọn kết thúc, không lặp nút
+  const canEnd = allowed.has(SupportWorkAction.END_HANDOFF) && !canResolve
   const ledgerEntryId = work.contribution?.ledgerEntryId
   const pointsHref = `${paths.points(work.groupId)}?tab=history${ledgerEntryId ? `&ledgerEntryId=${encodeURIComponent(ledgerEntryId)}` : ''}`
 
@@ -122,12 +126,22 @@ export function SupportWorkSection({ task }: { task: TaskDetail }) {
       </div>
       <p>{t(summaryKey(work), { helper: work.helper.name, original: work.originalAssignee.name })}</p>
       <StateBanner work={work} canResolve={canResolve} />
-      <WorkInfo work={work} />
-      {work.roundId === null && work.status !== SupportWorkStatus.APPROVED ? (
+      <WorkInfo work={work} returned={isReturned(work)} />
+      {work.roundId === null && work.status !== SupportWorkStatus.APPROVED && !isReturned(work) ? (
         <p className={styles.muted}>{t('supportWork.info.waitingRound')}</p>
       ) : null}
-      {allowed.has(SupportWorkAction.REPORT_UNABLE) || allowed.has(SupportWorkAction.VIEW_CONTRIBUTION) ? (
+      {allowed.has(SupportWorkAction.REPORT_UNABLE) || allowed.has(SupportWorkAction.VIEW_CONTRIBUTION) || canEnd || work.helperSupportRequestId ? (
         <div className={styles.buttonRow}>
+          {work.helperSupportRequestId ? (
+            <ButtonLink variant="secondary" to={paths.difficulty(work.groupId, work.helperSupportRequestId)} preventScrollReset>
+              {t('supportWork.end.helperRequest')}
+            </ButtonLink>
+          ) : null}
+          {canEnd ? (
+            <Button variant="secondary" onClick={() => setEnding(true)}>
+              {t('supportWork.end.button')}
+            </Button>
+          ) : null}
           {allowed.has(SupportWorkAction.VIEW_CONTRIBUTION) ? (
             <ButtonLink variant="secondary" to={pointsHref} icon="coins">
               {t('supportWork.action.contribution')}
@@ -143,6 +157,7 @@ export function SupportWorkSection({ task }: { task: TaskDetail }) {
       {canResolve ? <ResolveDiscussion work={work} /> : null}
       <WorkHistory work={work} />
       {unableOpen ? <UnableDialog work={work} onClose={() => setUnableOpen(false)} /> : null}
+      {ending ? <EndHandoffDialog work={work} onClose={() => setEnding(false)} /> : null}
     </section>
   )
 }

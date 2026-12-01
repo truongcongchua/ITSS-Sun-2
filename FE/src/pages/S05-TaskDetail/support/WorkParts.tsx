@@ -39,9 +39,13 @@ export function EvidenceLinks({ items }: { items: EvidenceItem[] }) {
 }
 
 /** Phạm vi đã nhận, điểm P_t đã chốt (server tính) và nhãn `Chưa ghi điểm` cho đến khi TL duyệt. */
-export function WorkInfo({ work }: { work: SupportWork }) {
+export function WorkInfo({ work, returned = false }: { work: SupportWork; returned?: boolean }) {
   const t = useT()
   const f = useFormatters()
+  // `Deadline` = hạn hiện hành của task; hạn đã đồng ý lúc nhận chỉ ghi riêng khi đã khác
+  const deadline = work.currentDeadline ?? work.deadlineSnapshot
+  const changed = Date.parse(deadline) !== Date.parse(work.deadlineSnapshot)
+  const time = (iso: string) => <time dateTime={iso}>{f.dateTime(iso)}</time>
   return (
     <Card as="section" aria-labelledby="work-info" className={styles.block}>
       <h2 id="work-info" className={styles.blockTitle}>
@@ -54,23 +58,25 @@ export function WorkInfo({ work }: { work: SupportWork }) {
           { label: t('supportWork.info.helper'), value: work.helper.name },
           { label: t('supportWork.info.original'), value: work.originalAssignee.name },
           { label: t('supportWork.info.approver'), value: work.resultApprover.name },
-          { label: t('fields.deadline'), value: <time dateTime={work.deadlineSnapshot}>{f.dateTime(work.deadlineSnapshot)}</time> },
+          { label: t('fields.deadline'), value: time(deadline) },
+          changed ? { label: t('supportWork.info.agreedDeadline'), value: time(work.deadlineSnapshot) } : null,
           { label: t('fields.difficulty'), value: t(`status.difficulty.${work.difficultySnapshot}`) },
         ]}
       />
       {work.points ? (
         <div className={styles.row}>
           <PointsText>{f.pointsLabel(work.points)}</PointsText>
+          {/* UI-07: đã hoàn trả thì không còn "chờ nghiệm thu" / "khi TL duyệt" cho người làm thay */}
           <StatusChip
             tone={work.pointRecorded ? 'success' : 'neutral'}
-            label={work.pointRecorded ? t('supportWork.info.recorded') : t('handoff.pendingNoPoints')}
+            label={work.pointRecorded ? t('supportWork.info.recorded') : t(returned ? 'handoff.returnedNoPoints' : 'handoff.pendingNoPoints')}
             icon={work.pointRecorded ? 'check' : 'clock'}
             size="sm"
           />
         </div>
       ) : null}
-      {work.pointLabel ? <p>{work.pointLabel}</p> : null}
-      <p className={styles.muted}>{t('supportWork.info.pointRule')}</p>
+      {work.pointLabel && !returned ? <p>{work.pointLabel}</p> : null}
+      {returned ? null : <p className={styles.muted}>{t('supportWork.info.pointRule')}</p>}
       <h3 className={styles.subTitle}>{t('supportWork.info.scope')}</h3>
       <p className={styles.prewrap}>{work.scopeSnapshot || t('supportWork.info.notDescribed')}</p>
       <h3 className={styles.subTitle}>{t('supportWork.info.output')}</h3>

@@ -28,15 +28,16 @@ public final class HelpDtos {
 
 	// ------------------------------------------------------------------------------------------------ request
 
+	/** {@code deadline}: chỉ dùng khi hạn của task đã qua mà kỳ còn mở — TL chốt deadline xử lý tiếp (L2-6). */
 	public record CreateHelpRequestRequest(@NotNull UUID taskId, @NotNull UUID beneficiaryId, UUID supportRequestId,
 			@NotNull @TrimmedSize(min = 3, max = 120) String title, @NotNull @TrimmedSize(min = 10, max = 2000) String description,
 			@Size(max = 4000) String expectedOutput, Integer estimatedEffortMinutes, @Size(max = 1000) String skillNotes,
-			@NotNull Boolean privacyChecked) {
+			@NotNull Boolean privacyChecked, Instant deadline) {
 	}
 
 	public record UpdateHelpRequestRequest(@TrimmedSize(min = 3, max = 120) String title,
 			@TrimmedSize(min = 10, max = 2000) String description, @Size(max = 4000) String expectedOutput,
-			Integer estimatedEffortMinutes, @Size(max = 1000) String skillNotes, @NotNull Long version) {
+			Integer estimatedEffortMinutes, @Size(max = 1000) String skillNotes, @NotNull Long version, Instant deadline) {
 	}
 
 	public record CancelHelpRequestRequest(@Size(max = 1000) String reason, @NotNull Long version) {
@@ -92,7 +93,7 @@ public final class HelpDtos {
 			String myRoleInRequest, String myOfferStatus, UUID workId, Instant createdAt, String description,
 			String skillNotes, UUID supportRequestId, UserRef resultApprover, SupportOfferDto myOffer,
 			List<SupportOfferDto> offers, SupportWorkSummary work, PointImpact myImpact, String pointExplanation,
-			List<String> allowedActions, long version) {
+			ReasonRef offerBlockedReason, ReasonRef acceptBlockedReason, List<String> allowedActions, long version) {
 	}
 
 	public record SupportSubmissionDto(UUID id, UUID workId, int revisionNo, String resultNote, List<EvidenceItem> evidence,
@@ -110,7 +111,8 @@ public final class HelpDtos {
 			String difficultySnapshot, String pointLabel, UUID roundId, List<SupportSubmissionDto> submissions,
 			List<SupportTimelineEvent> timeline, ContributionDto contribution, UUID latestTaskSubmissionId,
 			Instant cutoffAt, boolean canSubmit, ReasonRef cannotSubmitReason, boolean canReviewNow,
-			UUID successorHelpRequestId, List<String> allowedActions, long version) {
+			UUID successorHelpRequestId, UUID helperSupportRequestId, Instant currentDeadline, List<String> allowedActions,
+			long version) {
 	}
 
 	public record AcceptOfferResponse(HelpRequestDetail helpRequest, SupportWorkDto work, TaskSummaryView task,

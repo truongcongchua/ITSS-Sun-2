@@ -9,12 +9,13 @@
   font-size: var(--font-size-caption);
   font-weight: var(--font-weight-medium);
   line-height: 1.3;
-  white-space: nowrap;
+  text-align: left;
 }
 
+/* UI-03: nhãn trạng thái dài xuống dòng trên màn hẹp thay vì bị cắt mất chữ */
 .chip > span {
-  overflow: hidden;
-  text-overflow: ellipsis;
+  min-width: 0;
+  overflow-wrap: break-word;
 }
 
 .sm {

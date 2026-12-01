@@ -66,9 +66,11 @@ public class TaskService {
 	private final Ops ops;
 	private final CycleLifecycle lifecycle;
 	private final WorkflowRequests requests;
+	private final app.hanare.help.HandoffService handoffs;
 
 	public TaskService(JdbcClient jdbc, GroupAccess access, Scope.Factory scopes, TaskReader reader, TaskViews views, Ops ops,
-			CycleLifecycle lifecycle, WorkflowRequests requests) {
+			CycleLifecycle lifecycle, WorkflowRequests requests, app.hanare.help.HandoffService handoffs) {
+		this.handoffs = handoffs;
 		this.jdbc = jdbc;
 		this.access = access;
 		this.scopes = scopes;
@@ -165,7 +167,7 @@ public class TaskService {
 		app.hanare.group.PageParams paging = app.hanare.group.PageParams.of(strictInt(q.get("page"), "page"), strictInt(q.get("size"), "size"));
 		int size = paging.size();
 		int page = paging.page();
-		int from = Math.min(page * size, out.size());
+		int from = (int) Math.min((long) page * size, out.size());
 		List<Map<String, Object>> slice = out.subList(from, Math.min(from + size, out.size()));
 		return J.o("items", slice, "page", page, "size", size, "totalItems", out.size(),
 				"totalPages", (out.size() + size - 1) / size);
@@ -315,7 +317,8 @@ public class TaskService {
 		Scope s = scopes.of(projectId);
 		Ctx c = reader.require(roundId == null ? reader.currentRoundOf(taskId).orElseThrow() : roundId);
 		if (!c.round().taskId().equals(taskId)) throw ApiException.of(ErrorCode.NOT_FOUND, "Vòng không thuộc task.");
-		c=reader.atCutoff(c,c.round().cycleId());
+		// Chỉ vòng cũ xem theo ảnh chụp tại giờ chốt; vòng hiện tại phản ánh quyết định mới nhất (vd. hoàn trả sau giờ chốt)
+		if (!c.round().id().equals(reader.currentRoundOf(taskId).orElse(null))) c=reader.atCutoff(c,c.round().cycleId());
 		return views.detail(s, c, viewer(m));
 	}
 
@@ -336,7 +339,7 @@ public class TaskService {
 				       after_data->>'refId' AS ref_id
 				  FROM audit_logs WHERE entity_type = 'TASK' AND entity_id = :t AND action IN (""" + kinds + """
 				) ORDER BY occurred_at DESC, id LIMIT :lim OFFSET :off
-				""").param("t", taskId).param("lim", size).param("off", page * size).query((rs, i) -> J.o("id", J.uuid(rs, "id"),
+				""").param("t", taskId).param("lim", size).param("off", (long) page * size).query((rs, i) -> J.o("id", J.uuid(rs, "id"),
 				"at", J.inst(rs, "occurred_at"), "actor", s.user(J.uuid(rs, "actor_id")), "kind", rs.getString("action"),
 				"roundNo", rs.getString("round_no") == null ? null : Integer.valueOf(rs.getString("round_no")),
 				"summary", rs.getString("summary"),
@@ -623,6 +626,8 @@ public class TaskService {
 					       state = CASE WHEN state = 'DRAFT' THEN 'ACTIVE' ELSE state END,
 					       started_at = COALESCE(started_at, :at), version = version + 1 WHERE id = :r
 					""").param("p", planId).param("c", p.proposedCycleId()).param("at", DbTime.toDb(now)).param("r", c.round().id()).update();
+			// Solution 2 L2-1: task đang trên Workspace / đã có Helper thì yêu cầu hỗ trợ đổi theo
+			handoffs.onPlanChanged(c.round().taskId(), c.round().id(), c.effective(), reader.plan(planId).orElseThrow());
 		}
 		else {
 			jdbc.sql("""
@@ -815,6 +820,12 @@ public class TaskService {
 		UUID rv = r.reviewerUserId();
 		if (rv != null && (rv.equals(s.leaderId()) || !access.isActiveMember(projectId, rv))) {
 			throw ApiException.validation("reviewerUserId", "Người duyệt phải là thành viên đang hoạt động, khác TL");
+		}
+		if (!Objects.equals(rv, c.round().independentApproverId()) && jdbc
+				.sql("SELECT EXISTS (SELECT 1 FROM help_requests WHERE task_id = :t AND status = 'OPEN')").param("t", taskId)
+				.query(Boolean.class).single()) {
+			throw ApiException.of(HttpStatus.CONFLICT, "HELP_REQUEST_ALREADY_OPEN",
+					"Task đang đăng trên Workspace với người duyệt đã công bố; hủy yêu cầu trước khi đổi người duyệt độc lập.");
 		}
 		Instant now = ops.now();
 		if (rv == null) {

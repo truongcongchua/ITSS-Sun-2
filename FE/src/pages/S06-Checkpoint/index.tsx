@@ -76,14 +76,14 @@ function itemErrors(error: unknown, items: ReportItem[]): Record<string, string>
 export default function S06Checkpoint() {
   const t = useT()
   const close = useModalClose()
-  const { groupId } = useGroup()
+  const { groupId, isLeader } = useGroup()
   const { cycleId: cycleParam, taskId } = useParams()
   const task = useTask(cycleParam ? '' : (taskId ?? ''))
   const cycleId = cycleParam ?? task.data?.checkpoint?.cycle.id
   const report = useMyReport(groupId, cycleId)
 
   if (report.data && cycleId) {
-    return <ReportForm key={cycleId} report={report.data} groupId={groupId} cycleId={cycleId} focusTaskId={taskId} onClose={close} onReload={() => report.refetch()} />
+    return <ReportForm key={cycleId} report={report.data} groupId={groupId} cycleId={cycleId} focusTaskId={taskId} isLeader={isLeader} onClose={close} onReload={() => report.refetch()} />
   }
   const error = report.error ?? task.error
   return (
@@ -104,6 +104,7 @@ function ReportForm({
   groupId,
   cycleId,
   focusTaskId,
+  isLeader,
   onClose,
   onReload,
 }: {
@@ -111,6 +112,7 @@ function ReportForm({
   groupId: string
   cycleId: string
   focusTaskId?: string
+  isLeader: boolean
   onClose: () => void
   onReload: () => Promise<{ data?: typeof report }>
 }) {
@@ -240,6 +242,12 @@ function ReportForm({
             </p>
           </div>
           <div className={styles.chips}>
+            {item.supportWorkId ? (
+              <>
+                <StatusChip tone="info" icon="users" size="sm" label={t('handoff.badge')} />
+                <StatusChip tone="pending" size="sm" label={t('handoff.pendingNoPoints')} />
+              </>
+            ) : null}
             <StatusChip {...chip('task', item.taskStatus)} size="sm" />
             {d.confirmed && d.risk ? (
               <StatusChip tone="success" label={t('checkpoint.answered')} size="sm" />
@@ -424,6 +432,15 @@ function ReportForm({
               {report.backlog.map((entry) => (
                 <li key={entry.roundId}>
                   <Link to={paths.task(groupId, entry.taskId)}>{entry.title}</Link> — {entry.message} ({entry.fromCycle.label})
+                  {/* §4: task đang phụ trách chờ chuyển kỳ vẫn báo được; task chờ duyệt thì không */}
+                  {!isLeader && entry.state === 'CARRYOVER_REQUIRED' ? (
+                    <>
+                      {' · '}
+                      <Link to={paths.taskDifficulty(groupId, entry.taskId)} preventScrollReset>
+                        {t('checkpoint.needHelp')}
+                      </Link>
+                    </>
+                  ) : null}
                 </li>
               ))}
             </ul>

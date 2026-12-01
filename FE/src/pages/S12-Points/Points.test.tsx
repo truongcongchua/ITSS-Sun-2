@@ -44,6 +44,7 @@ const taskRow = {
   heldForRequest: false,
   helpRequestId: 'help-1',
   workId: 'work-1',
+  recorded: false,
 }
 const page = <T,>(items: T[]) => ({ items, page: 0, size: 10, totalItems: items.length, totalPages: 1 })
 

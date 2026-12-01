@@ -6,6 +6,7 @@ import { ButtonLink, EmptyState, InlineError, LoadingSkeleton, StatusChip, useSt
 import { useT, type MessageKey } from '@/i18n'
 import { cx } from '@/lib/cx'
 import { useFormatters } from '@/lib/timeZoneContext'
+import { BlockedNextStep } from '@/pages/S08-HelpBoard/BlockedNextStep'
 import styles from './Overview.module.css'
 
 /** `Đưa lên Workspace` mở form đăng ở S08 với task (và đề nghị riêng nếu có) đã chọn sẵn; nội dung lấy từ task gốc. */
@@ -46,6 +47,12 @@ function BoardRow({ groupId, row }: { groupId: string; row: MemberTaskBoardRow }
         {row.awaitingReview ? <StatusChip tone="pending" size="sm" label={t('overview.board.awaitingReview')} /> : null}
         {row.done ? <StatusChip tone="success" size="sm" label={t('overview.board.done')} /> : null}
         {row.helpRequestId ? <StatusChip tone="info" size="sm" label={t('overview.board.published')} /> : null}
+        {row.helpRequestStatus ? (
+          // đang tìm người ≠ đã có người nhận
+          <span data-testid="board-help-status">
+            <StatusChip size="sm" {...chip('help', row.helpRequestStatus)} />
+          </span>
+        ) : null}
         {takeover ? <StatusChip tone="info" size="sm" icon="users" label={t('tasks.card.takeover', { name: task.originalAssignee.name })} /> : null}
         {!row.done && !row.awaitingReview ? <StatusChip tone={chip('task', task.taskStatus).tone} size="sm" label={chip('task', task.taskStatus).label} /> : null}
       </div>
@@ -60,6 +67,12 @@ function BoardRow({ groupId, row }: { groupId: string; row: MemberTaskBoardRow }
             {t('overview.board.viewRequest')}
           </ButtonLink>
         ) : null}
+        {row.helpRequestId ? (
+          <ButtonLink variant="secondary" to={paths.helpRequest(groupId, row.helpRequestId)}>
+            {t('overview.board.openHelpRequest')}
+          </ButtonLink>
+        ) : null}
+        {!row.canPublishToWorkspace && !row.done ? <BlockedNextStep groupId={groupId} taskId={task.id} code={row.publishBlockedCode} /> : null}
         {row.canPublishToWorkspace ? (
           <ButtonLink variant="secondary" to={publishHref(groupId, row)} data-testid={`publish-${task.id}`}>
             {t('overview.board.publish')}

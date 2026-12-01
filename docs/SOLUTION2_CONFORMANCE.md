@@ -69,4 +69,4 @@ Các mục này **chưa được tự quyết**; bảng ghi hành vi hiện tạ
 
 - Kho phát lại phản hồi cho `Idempotency-Key` chưa phủ mọi endpoint của `help`/`points` (xem README); nhưng việc duyệt và ghi điểm **không bao giờ ghi trùng** nhờ ràng buộc DB (`D5`).
 - Màn S10/S11 đã bỏ khỏi giao diện; các bảng/endpoint `support_works`, `support_submissions` vẫn là mô hình dữ liệu nội bộ (không có màn tương ứng).
-- QA bằng mắt cho Dashboard TL **chưa thực hiện** (công cụ trình duyệt không kết nối được khi kiểm chứng). Đã kiểm bằng: test DOM (`data-pastel`, nhãn chữ), CSS pastel có trong bản build đúng token (đỏ `#fee2e2`/chữ `#7f1d1d`, vàng `#fef3c7`/chữ `#78350f`), và gọi endpoint mới trên BE demo thật (TL nhận 200 với task quá hạn lên đầu; Member nhận 403). Nên xem bằng mắt trước khi nghiệm thu: `run-demo.cmd` → đăng nhập `tl@hanare.demo` → S03 → bấm một Member (vd. Trần Thị Cúc).
+- Đối chiếu lại ngày 01/12/2026: dù bản trước báo ALL GREEN vẫn còn 53 lỗi/thiếu sót (đã sửa; xem `docs/BUG_REPORT.md` Đợt 3 và `MinhDungsesion.md`). Dashboard TL nay đã kiểm bằng mắt trên Chrome (desktop và khung 390px); chưa kiểm trên điện thoại thật.

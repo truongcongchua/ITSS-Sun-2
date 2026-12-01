@@ -58,11 +58,16 @@ public class SupportWorkService {
 	private final HelpNotices notices;
 	private final AuditWriter audit;
 	private final NotificationService notifications;
+	private final app.hanare.task.CycleLifecycle lifecycle;
+	private final app.hanare.task.Ops ops;
 	private final Clock clock;
 
 	public SupportWorkService(JdbcClient jdbc, GroupAccess access, Lookups lookups, TaskReader tasks, HelpViews views,
 			EvidenceViews evidence, HandoffService handoff, HelpNotices notices, AuditWriter audit,
-			NotificationService notifications, Clock clock, app.hanare.task.SubmissionWriter writer, app.hanare.task.WorkflowRequests requests) {
+			NotificationService notifications, Clock clock, app.hanare.task.SubmissionWriter writer, app.hanare.task.WorkflowRequests requests,
+			app.hanare.task.CycleLifecycle lifecycle, app.hanare.task.Ops ops) {
+		this.lifecycle = lifecycle;
+		this.ops = ops;
 		this.writer = writer;
 		this.requests = requests;
 		this.jdbc = jdbc;
@@ -215,19 +220,32 @@ public class SupportWorkService {
 
 	// ------------------------------------------------------------------------------------------------ TL giải quyết
 
+	/** Ghi chú riêng của TL chỉ nằm ở lịch sử phần việc; bản kế hoạch (cả nhóm đọc được) dùng câu chung này. */
+	public static final String RETURN_PLAN_NOTE = "Hoàn trả người thực hiện cho người phụ trách gốc";
+
+	/**
+	 * §6.8: quyết định của TL trên một phần việc đã bàn giao, luôn có lý do và lịch sử, không tự giao cho ai và không đụng
+	 * điểm đã xác nhận. Áp dụng khi Helper báo không thể ({@code NEEDS_DISCUSSION}), khi Helper gửi đề nghị riêng, hoặc khi
+	 * Helper im lặng: TL kết thúc bàn giao ({@code CANCEL_REQUEST}/{@code REOPEN_REQUEST}) miễn không có bản nộp chờ duyệt.
+	 */
 	@Transactional
 	public SupportWorkDto resolve(UUID workId, CurrentUser user, String idempotencyKey, ResolveDiscussionRequest req) {
 		Work w0 = views.work(workId);
 		GroupMembership lead = access.requireLeader(w0.projectId(), user);
 		app.hanare.task.WorkflowLocks.project(jdbc, w0.projectId());
 		IdempotencyKey.require(idempotencyKey);
+		syncWork(workId);
 		Work w = views.workForUpdate(workId);
 		Req r = views.reqForUpdate(w.helpRequestId());
 		if (!lead.userId().equals(r.createdBy())) {
 			throw app.hanare.common.ApiException.of(app.hanare.common.ErrorCode.LEAD_ONLY, "Chỉ người đăng yêu cầu được giải quyết.");
 		}
+		boolean resume = req.resolution() == SupportWorkResolution.RESUME;
+		boolean discussing = "NEEDS_DISCUSSION".equals(w.status());
+		boolean running = "IN_PROGRESS".equals(w.status()) || "REVISION_REQUESTED".equals(w.status());
+		boolean decidable = discussing || running && (!resume || views.helperNeedsDecision(w, r));
 		// idempotent tự nhiên: đã giải quyết cùng cách
-		if (!"NEEDS_DISCUSSION".equals(w.status()) || !"IN_PROGRESS".equals(r.status())) {
+		if (!decidable || !"IN_PROGRESS".equals(r.status())) {
 			boolean sameReopen = req.resolution() == SupportWorkResolution.REOPEN_REQUEST && w.successorId() != null;
 			boolean sameCancel = req.resolution() == SupportWorkResolution.CANCEL_REQUEST && "CANCELLED".equals(r.status())
 					&& w.successorId() == null && "NEEDS_DISCUSSION".equals(w.status());
@@ -241,15 +259,27 @@ public class SupportWorkService {
 		}
 		Instant now = clock.instant();
 		String note = req.note().trim();
-		if (req.resolution() == SupportWorkResolution.RESUME) {
-			jdbc.sql("UPDATE support_works SET status = 'IN_PROGRESS', updated_at = :at, version = version + 1 WHERE id = :id")
-					.param("at", DbTime.toDb(now)).param("id", workId).update();
+		if (resume) {
+			jdbc.sql("UPDATE support_works SET status = :st, updated_at = :at, version = version + 1 WHERE id = :id")
+					.param("st", discussing ? "IN_PROGRESS" : w.status()).param("at", DbTime.toDb(now)).param("id", workId).update();
 			event(w, "DISCUSSION_RESOLVED", lead.userId(), "Tiếp tục thực hiện: " + note, now);
 			audit.log(w.projectId(), lead.userId(), "SUPPORT_WORK", workId, "SUPPORT_WORK_RESUMED", null, Map.of());
+			closeHelperRequests(w, r, lead.userId(), "RESOLVED_PRIVATELY", note, now);
 			return views.workDto(views.work(workId), lead.userId());
 		}
 		// CANCEL_REQUEST / REOPEN_REQUEST: hoàn trả người thực hiện + quyền nhận điểm cho người gốc
 		TaskFacts f = tasks.facts(w.projectId(), r.taskId()).orElseThrow();
+		if (tasks.latestSubmission(f.roundId()).map(s -> s.decision() == null).orElse(false)) {
+			throw Err.conflict("TASK_AWAITING_REVIEW", "Task có kết quả đang chờ TL duyệt; hãy kiểm tra kết quả đó trước.");
+		}
+		if (now.isAfter(f.cycleClosesAt())) {
+			// §6.12: quyết định sau giờ chốt phải đóng băng kỳ cũ trước, không phụ thuộc thời điểm job chạy
+			lifecycle.ensureFrozen(f.cycleId());
+			f = tasks.facts(w.projectId(), r.taskId()).orElseThrow();
+		}
+		else if (handoff.reportedInOpenPeriod(f.roundId())) {
+			throw HandoffService.checkpointAlreadyReported();
+		}
 		jdbc.sql("""
 				UPDATE help_requests SET status = 'CANCELLED', cancelled_at = :at, cancel_reason = :reason, updated_at = :at,
 				       version = version + 1 WHERE id = :id
@@ -262,22 +292,29 @@ public class SupportWorkService {
 			handoff.swapAssignment(w.projectId(), budget.get(), r.beneficiaryId(), r.id(), null, lead.userId(), now); // T-01: không mang workId của work đã hủy
 			returned = true;
 		}
+		// đề xuất đổi kế hoạch dở dang của Helper không được chặn người gốc làm tiếp
+		jdbc.sql("""
+				UPDATE task_plan_revisions SET status = 'CANCELLED', updated_at = :at, version = version + 1
+				 WHERE round_id = :r AND base_revision_id IS NOT NULL
+				   AND status IN ('DRAFT', 'PENDING_APPROVAL', 'CHANGES_REQUESTED')
+				""").param("at", DbTime.toDb(now)).param("r", f.roundId()).update();
 		if (f.hasEffectivePlan() && !"ACCEPTED".equals(f.roundState()) && w.helperId().equals(f.assigneeId())) {
-			handoff.handoffRevision(f, r.beneficiaryId(), lead.userId(), now, "Hoàn trả người thực hiện: " + note);
+			handoff.handoffRevision(f, r.beneficiaryId(), lead.userId(), now, RETURN_PLAN_NOTE, null);
 		}
 		UUID successor = null;
+		Long units = budget.map(BudgetFacts::units).orElse(null);
+		TaskFacts nf = tasks.facts(w.projectId(), r.taskId()).orElseThrow();
 		if (req.resolution() == SupportWorkResolution.REOPEN_REQUEST) {
-			TaskFacts nf = tasks.facts(w.projectId(), r.taskId()).orElseThrow();
 			successor = jdbc.sql("""
 					INSERT INTO help_requests (project_id, support_request_id, task_id, round_id, beneficiary_id,
 					    result_approver_id, created_by, title, description, expected_output, difficulty, deadline,
 					    effort_estimate_minutes, skill_note, task_point_budget_id, advertised_point_units, created_at, updated_at)
 					SELECT project_id, support_request_id, task_id, :round, beneficiary_id, result_approver_id, created_by, title,
-					       description, expected_output, difficulty, :dl, effort_estimate_minutes, skill_note,
-					       task_point_budget_id, advertised_point_units, :at, :at
+					       description, expected_output, :df, :dl, effort_estimate_minutes, skill_note, :budget, :units, :at, :at
 					  FROM help_requests WHERE id = :old RETURNING id
-					""").param("round", nf.roundId()).param("dl", DbTime.toDb(nf.deadline())).param("at", DbTime.toDb(now))
-					.param("old", r.id()).query(UUID.class).single();
+					""").param("round", nf.roundId()).param("df", nf.difficulty()).param("dl", DbTime.toDb(nf.deadline()))
+					.param("budget", budget.map(BudgetFacts::budgetId).orElse(null)).param("units", units)
+					.param("at", DbTime.toDb(now)).param("old", r.id()).query(UUID.class).single();
 			if (budget.isPresent()) {
 				jdbc.sql("INSERT INTO task_point_reservations (budget_id, help_request_id, point_units, created_at, updated_at) VALUES (:b, :h, :u, :at, :at)")
 						.param("b", budget.get().budgetId()).param("h", successor).param("u", budget.get().units())
@@ -286,25 +323,53 @@ public class SupportWorkService {
 			jdbc.sql("UPDATE support_works SET successor_help_request_id = :s WHERE id = :id").param("s", successor)
 					.param("id", workId).update();
 		}
-		jdbc.sql("UPDATE support_works SET updated_at = :at, version = version + 1 WHERE id = :id").param("at", DbTime.toDb(now))
-				.param("id", workId).update();
+		jdbc.sql("UPDATE support_works SET status = 'NEEDS_DISCUSSION', updated_at = :at, version = version + 1 WHERE id = :id")
+				.param("at", DbTime.toDb(now)).param("id", workId).update();
 		event(w, "DISCUSSION_RESOLVED", lead.userId(),
 				(req.resolution() == SupportWorkResolution.REOPEN_REQUEST ? "Mở lại yêu cầu: " : "Đóng yêu cầu: ") + note, now);
 		Map<String, Object> after = new LinkedHashMap<>();
 		after.put("resolution", req.resolution().name());
 		after.put("successorHelpRequestId", successor);
 		audit.log(w.projectId(), lead.userId(), "SUPPORT_WORK", workId, "SUPPORT_WORK_DISCUSSION_RESOLVED", null, after);
+		String original = lookups.userName(r.beneficiaryId());
+		String helper = lookups.userName(w.helperId());
+		ops.history(w.projectId(), lead.userId(), r.taskId(), "SUPPORT_HANDOFF", nf.roundNo(),
+				lookups.userName(lead.userId()) + " kết thúc bàn giao: task trở về " + original + " (trước đó " + helper
+						+ " làm thay)", workId);
+		closeHelperRequests(w, r, lead.userId(),
+				req.resolution() == SupportWorkResolution.REOPEN_REQUEST ? "HELP_PUBLISHED" : "RESOLVED_PRIVATELY", note, now);
+		notices.taskChanged(w.projectId(), r.taskId(), "work:" + workId + ":returned",
+				List.of(r.beneficiaryId(), w.helperId()), "Task đã trở về người phụ trách gốc",
+				"TL đã kết thúc bàn giao task " + nf.title() + ": " + original + " là người thực hiện, " + helper
+						+ " không còn phụ trách.");
 		if (returned) {
 			notifications.publish(new NotificationEvent(w.projectId(), "POINT_ASSIGNMENT_CHANGED", "HELP_REQUEST", r.id(), null,
 					"work:" + workId + ":assignment-returned", List.of(r.beneficiaryId(), w.helperId()),
 					"Quyền nhận điểm đã được hoàn trả",
-					"Quyền nhận điểm của task " + f.title() + " đã được hoàn trả cho người phụ trách gốc (đây là khả năng nhận, chưa phải điểm đã ghi).",
+					"Quyền nhận điểm của task " + nf.title() + " đã được hoàn trả cho người phụ trách gốc (đây là khả năng nhận, chưa phải điểm đã ghi).",
 					Map.of("taskId", r.taskId().toString(), "helpRequestId", r.id().toString())));
 		}
 		if (successor != null) {
-			notices.helpPublished(w.projectId(), successor, f.title(), r.difficulty(), r.units(), lead.userId());
+			notices.helpPublished(w.projectId(), successor, nf.title(), nf.difficulty(), units, lead.userId());
 		}
 		return views.workDto(views.work(workId), lead.userId());
+	}
+
+	/** Đề nghị riêng của Helper về task này được trả lời bằng chính quyết định trên phần việc (không để treo). */
+	private void closeHelperRequests(Work w, Req r, UUID lead, String decision, String note, Instant now) {
+		List<UUID> closed = jdbc.sql("""
+				UPDATE support_requests SET status = 'RESOLVED', decision = :d, lead_note = :n, reviewed_by = :by,
+				       reviewed_at = :at, updated_at = :at, version = version + 1
+				 WHERE task_id = :t AND requester_id = :u AND status <> 'RESOLVED'
+				RETURNING id
+				""").param("d", decision).param("n", note).param("by", lead).param("at", DbTime.toDb(now))
+				.param("t", r.taskId()).param("u", w.helperId()).query(UUID.class).list();
+		for (UUID id : closed) {
+			notifications.publish(new NotificationEvent(w.projectId(), "SUPPORT_DECISION", "SUPPORT_REQUEST", id, null,
+					"support:" + id + ":handoff-decision", List.of(w.helperId()), "TL đã phản hồi đề nghị của bạn",
+					"TL đã quyết định về phần việc bạn đang làm thay.",
+					Map.of("supportRequestId", id.toString(), "taskId", r.taskId().toString())));
+		}
 	}
 
 	// ------------------------------------------------------------------------------------------------ đồng bộ yêu cầu sửa

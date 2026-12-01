@@ -27,6 +27,7 @@ import { PlanSection } from './PlanSection'
 import { IndependentReviewer, ReviewPanel } from './ReviewPanel'
 import { SubmissionsSection } from './SubmissionsSection'
 import { SupportWorkSection } from './support/SupportWorkSection'
+import { HelpPublishedNotice, PrivateSupportSection } from './SupportEntry'
 import styles from './TaskDetail.module.css'
 
 /** Task không còn/không xem được: về danh sách S04 kèm thông báo (spec mục 5: "Task bị xóa → S04 + toast"). */
@@ -232,6 +233,7 @@ export default function S05TaskDetail() {
         {task.isHistorical ? <p>{t('workflow.historical')} · <ButtonLink to={paths.task(groupId, task.id)}>{t('workflow.current')}</ButtonLink></p> : null}
       <InfoBlock task={task} />
         <ExecutionActions task={task} onCarryover={() => setCarryoverOpen(true)} />
+        <HelpPublishedNotice task={task} />
         <SupportWorkSection task={task} />
         {allowed.has(TaskAction.REVIEW_RESULT) && reviewTarget ? <ReviewPanel key={reviewTarget.id} task={task} target={reviewTarget} /> : null}
         {allowed.has(TaskAction.DESIGNATE_REVIEWER) ? (
@@ -239,6 +241,7 @@ export default function S05TaskDetail() {
             <IndependentReviewer key={task.independentReviewer?.userId ?? 'none'} task={task} />
           </Card>
         ) : null}
+        <PrivateSupportSection task={task} />
         <PlanSection task={task} />
         <PointsBlock task={task} />
         <SubmissionsSection task={task} />

@@ -135,6 +135,15 @@ Nguồn: rà soát tĩnh toàn bộ repo bằng regex (mẫu khóa AWS/Google/Gi
   - Mong đợi: cổng CSDL dev chỉ lắng nghe ở `127.0.0.1` (mật khẩu mặc định là chấp nhận được cho dev nếu cổng không lộ ra mạng).
   - Cách sửa: `docker-compose.yml` đổi `"5432:5432"` thành `"127.0.0.1:5432:5432"`, BE dev vẫn nối `localhost:5432` bình thường nhưng máy khác trong mạng không còn chạm tới CSDL. Mật khẩu mặc định `hanare` của dev giữ nguyên (chỉ dùng trên máy cá nhân). Kiểm tra tự động: yêu cầu harness `S2-Z2` (grep: không còn dòng `"5432:5432"` mở cho mọi giao diện).
 
+### Đợt 3 — Đối chiếu lại Solution 2 (01/12/2026)
+
+53 mục, đã sửa hết, harness đầy đủ ALL GREEN. Mô tả, cách sửa và test hồi quy của từng mã: [`MinhDungsesion.md`](../MinhDungsesion.md) mục 3 (không chép lại ở đây). `AU` agent kiểm toán, `BE`/`FE` agent Backend/Frontend, `UI` kiểm thử tay trên trình duyệt.
+
+- [x] **Nghiêm trọng:** AU-01
+- [x] **Cao:** AU-02, AU-03, AU-04, AU-05, AU-06, AU-07, BE-01, BE-02, BE-06, FE-01, FE-02, FE-03, FE-04, UI-01
+- [x] **Trung bình:** AU-08, AU-09, AU-10, AU-11, AU-18, BE-03, BE-05, BE-09, FE-05, FE-06, FE-07, FE-08, FE-09, FE-11, FE-16, FE-17, UI-04, UI-07
+- [x] **Thấp:** AU-12, AU-13, AU-14, AU-15, AU-16, AU-17, BE-04, BE-07, BE-08, FE-10, FE-12, FE-13, FE-14, FE-15, UI-02, UI-03, UI-05, UI-06, UI-08, UI-09
+
 ### Nghi vấn từ Tester cần Product Owner quyết (CHƯA tính là lỗi — ghi lại để không bỏ sót)
 
 Không có `- [ ]` nên không chặn harness; mỗi mục có hành vi hiện tại để PO review.

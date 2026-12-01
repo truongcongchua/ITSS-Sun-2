@@ -47,8 +47,26 @@ public @interface TrimmedSize {
 			if (value == null) {
 				return true;
 			}
-			int length = value.toString().strip().length();
+			int length = visible(value.toString()).length();
 			return length >= min && length <= max;
+		}
+
+		/** Cắt đầu/cuối mọi ký tự không nhìn thấy (kể cả U+00A0, U+200B — {@code strip()} không coi là khoảng trắng). */
+		private static String visible(String s) {
+			int start = 0;
+			int end = s.length();
+			while (start < end && invisible(s.codePointAt(start))) {
+				start += Character.charCount(s.codePointAt(start));
+			}
+			while (end > start && invisible(s.codePointBefore(end))) {
+				end -= Character.charCount(s.codePointBefore(end));
+			}
+			return s.substring(start, end);
+		}
+
+		private static boolean invisible(int c) {
+			return Character.isWhitespace(c) || Character.isSpaceChar(c) || Character.isISOControl(c)
+					|| Character.getType(c) == Character.FORMAT;
 		}
 	}
 }

@@ -114,6 +114,13 @@ public class TaskViews {
 		boolean executorIsLead = executor != null && executor.equals(s.leaderId());
 		UUID approver = c.round().independentApproverId();
 		boolean self = pt != null && pt.recipient() != null && pt.recipient().equals(v.id());
+		UUID recorded = recordedApprover(s, c, executor);
+		if (recorded != null) {
+			if (self) {
+				return Auth.SELF;
+			}
+			return v.id().equals(recorded) ? Auth.OK : Auth.NOT_AUTHORIZED;
+		}
 		if (executorIsLead && pt != null) {
 			if (v.id().equals(approver)) {
 				return self ? Auth.SELF : Auth.OK;
@@ -136,7 +143,24 @@ public class TaskViews {
 	public static UUID authorizedReviewer(Scope s, Ctx c, Pt pt) {
 		UUID executor = c.sub() != null ? c.sub().submittedBy() : c.executor();
 		boolean executorIsLead = executor != null && executor.equals(s.leaderId());
+		UUID recorded = recordedApprover(s, c, executor);
+		if (recorded != null) {
+			return recorded;
+		}
 		return executorIsLead && pt != null ? c.round().independentApproverId() : s.leaderId();
+	}
+
+	/**
+	 * Task của TL đã bàn giao: người duyệt độc lập ghi trên yêu cầu hỗ trợ (người Helper được thấy khi đề nghị, người nhận
+	 * thông báo) là người duyệt — cùng một định nghĩa với lúc đăng.
+	 */
+	private static UUID recordedApprover(Scope s, Ctx c, UUID executor) {
+		TaskReader.Handoff h = c.handoff();
+		if (h == null || !h.helperId().equals(executor) || !h.beneficiaryId().equals(s.leaderId())
+				|| h.approverId().equals(s.leaderId())) {
+			return null;
+		}
+		return h.approverId();
 	}
 
 	// ------------------------------------------------------------------ hành động được phép
@@ -185,7 +209,7 @@ public class TaskViews {
 		if (eff != null && isExec && !finished && cyc.reportWindowOpen(now)) {
 			a.add("REPORT_CHECKPOINT");
 		}
-		if (executing && isExec && !v.lead()) {
+		if (isExec && !v.lead() && TaskWritePolicy.canAskForHelp(c)) {
 			a.add("REPORT_DIFFICULTY");
 		}
 		if (c.sub() != null && c.rev() == null && closed && "AWAITING_REVIEW".equals(state)
@@ -284,9 +308,18 @@ public class TaskViews {
 				"expectedOutput", p.expectedOutput(), "startAt", p.startAt(), "deadline", p.deadline(),
 				"difficulty", p.difficulty(), "approvalSource", p.approvalSource() == null ? "MEMBER_PLAN" : p.approvalSource(),
 				"changeReason", p.changeReason(), "submittedBy", s.user(p.submittedBy()), "submittedAt", p.submittedAt(),
-				"reviewedBy", s.user(p.reviewedBy()), "reviewedAt", p.reviewedAt(), "reviewNote", p.reviewNote(),
+				"reviewedBy", s.user(p.reviewedBy()), "reviewedAt", p.reviewedAt(), "reviewNote", publicReviewNote(p),
 				"changes", changes(s, p), "isEffective", p.id().equals(c.round().effectivePlanId()),
 				"createdAt", p.createdAt(), "updatedAt", p.updatedAt(), "version", p.version());
+	}
+
+	/** Dữ liệu cũ: bản kế hoạch hoàn trả từng chép ghi chú riêng của TL; không bao giờ trả lại câu đó (§6.11). */
+	private static String publicReviewNote(Plan p) {
+		if ("TL_SUPPORT_HANDOFF".equals(p.approvalSource()) && p.reviewNote() != null
+				&& p.reviewNote().startsWith("Hoàn trả người thực hiện")) {
+			return app.hanare.help.SupportWorkService.RETURN_PLAN_NOTE;
+		}
+		return p.reviewNote();
 	}
 
 	private List<Map<String, Object>> changes(Scope s, Plan p) {
@@ -368,7 +401,9 @@ public class TaskViews {
 		return J.o("id", sub.id(), "roundId", sub.roundId(), "taskId", taskId, "planRevisionId", sub.planRevisionId(),
 				"submissionNo", sub.no(), "submittedBy", s.user(sub.submittedBy()), "resultNote", sub.resultNote(),
 				"evidence", evidence(sub.evidenceJson()), "submittedAt", sub.submittedAt(), "deadline", sub.planDeadline(),
-				"isOnTime", onTime, "isReviewTarget", reviewTarget, "review", reviewDto(s, rev), "supportSubmissionId", null);
+				"isOnTime", onTime, "isReviewTarget", reviewTarget, "review", reviewDto(s, rev), "supportSubmissionId",
+				jdbc.sql("SELECT id FROM support_submissions WHERE task_submission_id = :s").param("s", sub.id()).query(UUID.class)
+						.optional().orElse(null));
 	}
 
 	public List<Map<String, Object>> submissions(Scope s, Ctx c) {
@@ -450,7 +485,8 @@ public class TaskViews {
 		// Lịch sử bàn giao (Solution 2): work gần nhất của task kể cả đã nghiệm thu/hoàn trả — không có màn "My Support Work".
 		m.put("lastSupportWorkId", jdbc.sql("""
 				SELECT w.id FROM support_works w JOIN help_requests h ON h.id = w.help_request_id
-				 WHERE h.task_id = :t ORDER BY w.created_at DESC, w.id LIMIT 1
+				 WHERE h.task_id = :t
+				 ORDER BY w.created_at DESC, (SELECT MIN(e.seq) FROM support_work_events e WHERE e.work_id = w.id) DESC LIMIT 1
 				""").param("t", c.round().taskId()).query(UUID.class).optional().orElse(null));
 		m.put("carryoverProposal", !v.lead() && !v.id().equals(c.executor()) ? null : jdbc.sql("""
 				SELECT i.id, i.expected_completion_at, i.note FROM checkpoint_report_items i JOIN checkpoint_reports rep ON rep.id=i.report_id

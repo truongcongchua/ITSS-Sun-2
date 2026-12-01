@@ -14,6 +14,7 @@ import type {
   Page,
   ReconfirmOfferRequest,
   SupportOffer,
+  UpdateHelpRequestRequest,
 } from './types'
 
 const enc = encodeURIComponent
@@ -92,6 +93,24 @@ export function useReconfirmOffer(groupId: string) {
   return useMutation({
     mutationFn: ({ offerId, ...body }: ReconfirmOfferRequest & { offerId: string }) =>
       api.post<SupportOffer>(`/support-offers/${enc(offerId)}/reconfirm`, body),
+    onSuccess: () => invalidateHelp(queryClient, groupId),
+  })
+}
+
+/** S09 (TL): `Không chọn` một đề nghị đang chờ — lịch sự, không lý do; yêu cầu vẫn mở. */
+export function useDeclineOffer(groupId: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (offerId: string) => api.post<SupportOffer>(`/support-offers/${enc(offerId)}/decline`),
+    onSuccess: () => invalidateHelp(queryClient, groupId),
+  })
+}
+
+/** S09 (TL): sửa yêu cầu còn `OPEN` (kèm `deadline` xử lý tiếp khi hạn của task đã qua mà kỳ còn mở). */
+export function useUpdateHelpRequest(groupId: string, id: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (body: UpdateHelpRequestRequest) => api.patch<HelpRequestDetail>(`/help-requests/${enc(id)}`, body),
     onSuccess: () => invalidateHelp(queryClient, groupId),
   })
 }

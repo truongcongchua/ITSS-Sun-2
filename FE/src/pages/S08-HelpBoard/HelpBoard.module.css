@@ -55,6 +55,38 @@
   border-radius: var(--radius-input);
 }
 
+.source {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-input);
+  overflow-wrap: anywhere;
+}
+
+.deadline {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: var(--space-3);
+}
+
+@media (min-width: 640px) {
+  .deadline {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.deadlineHint {
+  grid-column: 1 / -1;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-caption);
+}
+
+.sourceTitle {
+  font-size: var(--font-size-base);
+}
+
 .check {
   display: flex;
   align-items: flex-start;

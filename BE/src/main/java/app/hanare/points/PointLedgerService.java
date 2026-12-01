@@ -42,10 +42,12 @@ public class PointLedgerService {
 	private final TaskReader tasks;
 	private final AuditWriter audit;
 	private final NotificationService notifications;
+	private final app.hanare.task.Ops ops;
 	private final Clock clock;
 
 	public PointLedgerService(JdbcClient jdbc, GroupAccess access, Lookups lookups, TaskReader tasks, AuditWriter audit,
-			NotificationService notifications, Clock clock) {
+			NotificationService notifications, app.hanare.task.Ops ops, Clock clock) {
+		this.ops = ops;
 		this.jdbc = jdbc;
 		this.access = access;
 		this.lookups = lookups;
@@ -101,6 +103,8 @@ public class PointLedgerService {
 		after.put("recipientId", b.recipientId());
 		after.put("units", b.units());
 		audit.log(a.projectId(), a.reviewerId(), "POINT_SETTLEMENT", settlementId, "POINTS_AWARDED", null, after);
+		taskHistory(a.projectId(), a.reviewerId(), a.taskId(), "POINTS_AWARDED",
+				"Ghi " + PointMath.deltaLabel(b.units()) + " điểm % cho " + lookups.userName(b.recipientId()), settlementId);
 		String title = lookups.taskTitle(a.taskId());
 		boolean helper = viaSupport || b.assignmentWorkId() != null;
 		notifications.publish(new NotificationEvent(a.projectId(), "POINTS_AWARDED", "LEDGER_ENTRY", ledgerId, null,
@@ -109,6 +113,13 @@ public class PointLedgerService {
 						+ (helper ? " (đóng góp hỗ trợ đã được công nhận)." : "."),
 				Map.of("taskId", a.taskId().toString(), "ledgerEntryId", ledgerId.toString())));
 		return Optional.of(new AwardResult(b.budgetId(), settlementId, ledgerId, b.recipientId(), b.units(), true));
+	}
+
+	/** §7 Minh bạch / §8: thay đổi điểm hiện trong lịch sử task. */
+	private void taskHistory(UUID projectId, UUID actorId, UUID taskId, String kind, String summary, UUID refId) {
+		int roundNo = jdbc.sql("SELECT COALESCE(MAX(round_no), 1) FROM task_review_rounds WHERE task_id = :t").param("t", taskId)
+				.query(Integer.class).single();
+		ops.history(projectId, actorId, taskId, kind, roundNo, summary, refId);
 	}
 
 	private UUID insertLedger(UUID projectId, UUID budgetId, UUID settlementId, UUID recipientId, long delta, String type,
@@ -217,6 +228,11 @@ public class PointLedgerService {
 		after.put("reversalEntryId", reversalId);
 		after.put("newSettlementId", newSettlementId);
 		audit.log(s.projectId(), user.id(), "POINT_SETTLEMENT", s.id(), "POINTS_REVERSED", null, after);
+		// lịch sử task cả nhóm đọc được: không chép lý do đảo khoản (chỉ người liên quan xem trong sổ điểm)
+		taskHistory(s.projectId(), user.id(), s.taskId(), "POINTS_REVERSED",
+				"Đảo " + PointMath.deltaLabel(-s.units()) + " điểm % của " + lookups.userName(s.recipientId())
+						+ (reissue == null ? "" : ", ghi lại cho " + lookups.userName(reissue)),
+				s.id());
 		Set<UUID> notify = new LinkedHashSet<>();
 		notify.add(s.recipientId());
 		if (reissue != null) {

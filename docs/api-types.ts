@@ -316,6 +316,8 @@ export const HelpRequestAction = {
   WITHDRAW_OFFER: 'WITHDRAW_OFFER',
   RECONFIRM_OFFER: 'RECONFIRM_OFFER',
   ACCEPT_OFFER: 'ACCEPT_OFFER',
+  /** TL `Không chọn` một đề nghị đang chờ (POST /support-offers/{offerId}/decline). */
+  DECLINE_OFFER: 'DECLINE_OFFER',
   EDIT: 'EDIT',
   CANCEL: 'CANCEL',
   OPEN_WORK: 'OPEN_WORK',
@@ -324,6 +326,8 @@ export type HelpRequestAction = (typeof HelpRequestAction)[keyof typeof HelpRequ
 
 export const HelpRequestTab = {
   OPEN: 'OPEN',
+  /** Đã có người nhận (MATCHED/IN_PROGRESS/SUBMITTED) — mọi thành viên xem được. */
+  ASSIGNED: 'ASSIGNED',
   MY_OFFERS: 'MY_OFFERS',
   MY_WORK: 'MY_WORK',
   COMPLETED: 'COMPLETED',
@@ -352,6 +356,8 @@ export const SupportWorkAction = {
   REPORT_UNABLE: 'REPORT_UNABLE',
   REVIEW_RESULT: 'REVIEW_RESULT',
   RESOLVE_DISCUSSION: 'RESOLVE_DISCUSSION',
+  /** TL kết thúc bàn giao đang chạy (resolve-discussion CANCEL_REQUEST/REOPEN_REQUEST). */
+  END_HANDOFF: 'END_HANDOFF',
   VIEW_CONTRIBUTION: 'VIEW_CONTRIBUTION',
 } as const;
 export type SupportWorkAction = (typeof SupportWorkAction)[keyof typeof SupportWorkAction];
@@ -596,6 +602,14 @@ export const ErrorCode = {
   OFFER_NOT_PENDING: 'OFFER_NOT_PENDING',
   OFFER_NEEDS_RECONFIRMATION: 'OFFER_NEEDS_RECONFIRMATION',
   HELP_REQUEST_HAS_HELPER: 'HELP_REQUEST_HAS_HELPER',
+  CARRYOVER_REQUIRED: 'CARRYOVER_REQUIRED',
+  CHECKPOINT_ALREADY_REPORTED: 'CHECKPOINT_ALREADY_REPORTED',
+  TASK_CHANGED_SINCE_PUBLISH: 'TASK_CHANGED_SINCE_PUBLISH',
+  HANDOFF_DEADLINE_REQUIRED: 'HANDOFF_DEADLINE_REQUIRED',
+  HANDOFF_DEADLINE_INVALID: 'HANDOFF_DEADLINE_INVALID',
+  DEADLINE_CHANGE_NOT_ALLOWED: 'DEADLINE_CHANGE_NOT_ALLOWED',
+  OFFER_HELPER_NOT_ACTIVE: 'OFFER_HELPER_NOT_ACTIVE',
+  SUPPORT_REQUEST_ALREADY_OPEN: 'SUPPORT_REQUEST_ALREADY_OPEN',
   WORK_NOT_SUBMITTABLE: 'WORK_NOT_SUBMITTABLE',
   WORK_INVALID_STATE: 'WORK_INVALID_STATE',
   // Điểm
@@ -1185,6 +1199,16 @@ export interface CycleTaskRow {
   /** Chỉ TL thấy; Member khác nhận null. */
   reportNote: string | null;
   carryover: { required: boolean; reason: RoundReason | null; targetRoundId: Uuid | null };
+  /** Người phụ trách gốc của task và người đang thực hiện. */
+  originalAssignee: UserRef;
+  currentExecutor: UserRef;
+  /** P_t đã khóa; null khi task không có điểm. */
+  points: PointAmount | null;
+  /** true = task nhận làm thay (người thực hiện khác người gốc). */
+  takeover: boolean;
+  /** "Nhận làm thay" khi `takeover`. */
+  takeoverLabel: string | null;
+  supportWorkId: Uuid | null;
 }
 
 export interface MemberProgressDetail {
@@ -1932,6 +1956,10 @@ export interface HelpRequestDetail extends HelpRequestCard {
   myImpact: PointImpact | null;
   /** Giải thích điểm được chuyển toàn bộ từ quỹ task (hiển thị nguyên văn). */
   pointExplanation: string | null;
+  /** Vì sao yêu cầu OPEN tạm không nhận đề nghị / xác nhận lại (khi đó không có OFFER_HELP, RECONFIRM_OFFER). */
+  offerBlockedReason: ReasonRef | null;
+  /** Chỉ người đăng: vì sao chưa chấp thuận được (ACCEPT_OFFER vẫn có trong `allowedActions`). */
+  acceptBlockedReason: ReasonRef | null;
   allowedActions: HelpRequestAction[];
   version: number;
 }
@@ -1964,6 +1992,8 @@ export interface CreateHelpRequestRequest {
   skillNotes?: string | null;
   /** TL xác nhận đã kiểm tra nội dung không lộ lý do riêng tư; phải là true. */
   privacyChecked: true;
+  /** Deadline xử lý tiếp: chỉ dùng khi hạn của task đã qua mà kỳ còn mở. */
+  deadline?: IsoInstant | null;
 }
 
 export interface UpdateHelpRequestRequest {
@@ -1973,6 +2003,8 @@ export interface UpdateHelpRequestRequest {
   estimatedEffortMinutes?: number | null;
   skillNotes?: string | null;
   version: number;
+  /** Deadline xử lý tiếp: chỉ dùng khi hạn của task đã qua mà kỳ còn mở. */
+  deadline?: IsoInstant | null;
 }
 
 export interface CancelHelpRequestRequest {
@@ -2086,6 +2118,10 @@ export interface SupportWork extends SupportWorkSummary {
   canReviewNow: boolean;
   /** Có khi TL chọn REOPEN_REQUEST: yêu cầu công khai mới (OPEN) thay thế yêu cầu này. */
   successorHelpRequestId: Uuid | null;
+  /** Chỉ TL: đề nghị hỗ trợ riêng chưa đóng của người làm thay trên task này. */
+  helperSupportRequestId: Uuid | null;
+  /** Deadline hiện hành của task (`deadlineSnapshot` là hạn đã đồng ý lúc nhận). */
+  currentDeadline: IsoInstant | null;
   allowedActions: SupportWorkAction[];
   version: number;
 }
@@ -2263,6 +2299,8 @@ export interface PointTaskRow {
   heldForRequest: boolean;
   helpRequestId: Uuid | null;
   workId: Uuid | null;
+  /** true = điểm của task đã được ghi (kể cả đã ghi cho người khác sau khi chuyển đi). */
+  recorded: boolean;
 }
 
 export interface ListPointTasksQuery extends PageQuery {
@@ -2634,6 +2672,7 @@ export interface ApiEndpoints {
   'POST /help-requests/{helpRequestId}/offers': EndpointDef<{ helpRequestId: Uuid }, N, CreateOfferRequest, SupportOffer>;
   'POST /support-offers/{offerId}/withdraw': EndpointDef<{ offerId: Uuid }, N, N, SupportOffer>;
   'POST /support-offers/{offerId}/reconfirm': EndpointDef<{ offerId: Uuid }, N, ReconfirmOfferRequest, SupportOffer>;
+  'POST /support-offers/{offerId}/decline': EndpointDef<{ offerId: Uuid }, N, N, SupportOffer>;
   'POST /help-requests/{helpRequestId}/accept-offer': EndpointDef<{ helpRequestId: Uuid }, N, AcceptOfferRequest, AcceptOfferResponse>;
   'GET /support-works/{workId}': EndpointDef<{ workId: Uuid }, N, N, SupportWork>;
   'POST /support-works/{workId}/submissions': EndpointDef<{ workId: Uuid }, N, SubmitSupportResultRequest, SubmitSupportResultResponse>;

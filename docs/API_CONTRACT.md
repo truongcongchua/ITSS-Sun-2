@@ -296,7 +296,7 @@ Với một task trong một vòng xử lý (deadline = deadline của bản k�
 Ưu tiên: `NEEDS_ATTENTION` (có task `BLOCKED`, hoặc `RiskReport` `OPEN`/`CONFIRMED`, hoặc task `AT_RISK` trong kỳ hiện tại) > `INSUFFICIENT_INFO` (nhóm chưa có task đã duyệt; hoặc kỳ hiện tại đã qua `reminderAt` / kỳ vừa đóng chưa `FINALIZED` mà còn thành viên có task bắt buộc ở `NOT_RESPONDED`) > `ON_TRACK`. `INSUFFICIENT_INFO` **không** đồng nghĩa trễ.
 
 ### 4.4 Quyền duyệt kết quả (`REVIEWER`)
-Chỉ duyệt sau `closesAt` của kỳ chứa vòng, trên **bản nộp chốt** (bản mới nhất trước/đúng cutoff). Người duyệt = `LEAD`; riêng khi người thực hiện là `LEAD`: task **có điểm** → chỉ *người duyệt độc lập* đã chỉ định (`PUT /tasks/{taskId}/independent-reviewer`), nếu chưa có → `409 INDEPENDENT_REVIEWER_REQUIRED`; task **không có điểm** → `LEAD` tự duyệt được. Không ai được duyệt khoản điểm mình nhận (`403 SELF_ACTION_FORBIDDEN`). Helper không được đồng thời là người duyệt.
+Chỉ duyệt sau `closesAt` của kỳ chứa vòng, trên **bản nộp chốt** (bản mới nhất trước/đúng cutoff). Người duyệt = `LEAD`; task của `LEAD` đã bàn giao cho Helper giữ đúng người duyệt đã công bố lúc đăng (`resultApprover` = người duyệt độc lập; người này rời nhóm thì về luật thường); riêng khi người thực hiện là `LEAD`: task **có điểm** → chỉ *người duyệt độc lập* đã chỉ định (`PUT /tasks/{taskId}/independent-reviewer`), nếu chưa có → `409 INDEPENDENT_REVIEWER_REQUIRED`; task **không có điểm** → `LEAD` tự duyệt được. Không ai được duyệt khoản điểm mình nhận (`403 SELF_ACTION_FORBIDDEN`). Helper không được đồng thời là người duyệt.
 
 ### 4.5 Kỳ & lịch
 Kỳ N: `periodStartAt = closesAt` của kỳ N−1 (kỳ đầu: 00:00 `startDate` theo múi giờ nhóm); `closesAt` = giờ chốt kế tiếp theo lịch; `reminderAt = closesAt − 420 phút`; `opensAt = periodStartAt` nếu `reportingWindowMinutes == null`, ngược lại `max(periodStartAt, closesAt − reportingWindowMinutes)`. Kỳ không chồng lấn, `UNIQUE(group, sequenceNo)`, `UNIQUE(group, closesAt)`. Server luôn sinh sẵn ≥ 4 kỳ tương lai. Đổi lịch **chỉ áp dụng kỳ chưa mở** và nối tiếp ranh giới kỳ trước (có thể sinh kỳ chuyển tiếp dài/ngắn hơn 168 giờ → cảnh báo trong preview).
@@ -308,7 +308,7 @@ Kỳ N: `periodStartAt = closesAt` của kỳ N−1 (kỳ đầu: 00:00 `startDa
 ---
 ### 4.7 Quy tắc workflow checkpoint (16/11/2026)
 - Chấp nhận thao tác tới hết `closesAt`; job đóng băng, review và carryover chỉ từ `now > closesAt`. Review/carryover tự bảo đảm có snapshot trước quyết định, kể cả job chạy trễ. Ngày bắt đầu là dự kiến, chưa chặn làm sớm.
-- Sau nộp kết quả hoặc sau lần gửi report đầu của một vòng: khóa start/progress/hỗ trợ riêng/đổi kế hoạch/bàn giao ngoài luồng; trước cutoff vẫn cập nhật kết quả/ngày qua revision report. Hồ sơ hỗ trợ đã có vẫn xem/xử lý/đóng theo quyền.
+- Sau nộp kết quả hoặc sau lần gửi report đầu của một vòng: khóa start/progress/đổi kế hoạch/bàn giao ngoài luồng (*01/12/2026:* đề nghị hỗ trợ riêng `Cần giúp đỡ` và `Đưa lên Workspace` **không** còn bị khóa theo báo cáo/cutoff — xem §J.1); trước cutoff vẫn cập nhật kết quả/ngày qua revision report. Hồ sơ hỗ trợ đã có vẫn xem/xử lý/đóng theo quyền.
 - Helper nộp qua S10 hoặc ngay tại S06; cả hai dùng chung writer task, tạo liên kết support submission/contribution. S05 dẫn về phần việc hỗ trợ và từ chối ghi submission rời.
 - Report revision giữ `planRevisionId`, `submission.id`, minh chứng của chính revision đó. `GET my-report?revisionNo=N` chỉ đọc; `submissionAtCutoff` là bản chốt riêng, không thay nội dung revision cũ. Nháp chưa gửi không thay bản chốt. Dữ liệu cũ thiếu plan ID không được backfill suy đoán; nếu không suy ra chắc chắn từ submission liên kết thì trả `planRevisionId=null, planReferenceKnown=false`.
 - Mẫu số báo cáo chỉ gồm thành viên có task bắt buộc trong kỳ. Không có task → không phải gửi báo cáo rỗng. Nghĩa vụ vẫn theo kỳ chứa deadline của vòng đã duyệt, chưa mở báo cáo mọi tuần.
@@ -1000,7 +1000,7 @@ Request `ResolveRiskRequest`: `note?`, `version` ✔. `OPEN`/`CONFIRMED` → `RE
 
 ### J. Hỗ trợ công khai, tự nguyện đề nghị, bàn giao *(BE-B · `help`)*
 
-Luồng: TL đăng **toàn bộ task** → thành viên **tự nguyện** `offer` → TL chọn (`accept-offer`) → Helper làm & nộp **ngay trong task (S05/S06)** → TL duyệt ở khung duyệt chung của task (qua `POST /task-submissions/{id}/review`). *Solution 2:* không còn màn thực hiện (S10) hay nghiệm thu (S11) riêng; `/help/:id/work|review` chỉ là link cũ chuyển hướng về task. Các endpoint `support-works/*` (xem lịch sử, `unable`, `resolve-discussion`) vẫn dùng, hiển thị trong S05. Không có phân công tự động, không có endpoint "từ chối/bỏ qua" (BR06), không tạo `CompensationAgreement`. **P_t do server điền**, nhận trong `points` (không có input điểm).
+Luồng: TL đăng **toàn bộ task** → thành viên **tự nguyện** `offer` → TL chọn (`accept-offer`) → Helper làm & nộp **ngay trong task (S05/S06)** → TL duyệt ở khung duyệt chung của task (qua `POST /task-submissions/{id}/review`). *Solution 2:* không còn màn thực hiện (S10) hay nghiệm thu (S11) riêng; `/help/:id/work|review` chỉ là link cũ chuyển hướng về task. Các endpoint `support-works/*` (xem lịch sử, `unable`, `resolve-discussion`) vẫn dùng, hiển thị trong S05. Không có phân công tự động, Member bỏ qua một yêu cầu không ghi gì (BR06), không tạo `CompensationAgreement`. TL trả lời "Không chọn" bằng `POST /support-offers/{offerId}/decline` (§J.1). **P_t do server điền**, nhận trong `points` (không có input điểm).
 
 **`HelpRequestCard`** (thẻ S08/S03) — trường chính: `id, groupId, title, descriptionPreview, expectedOutput, task, postedBy, beneficiary, deadline, difficulty, estimatedEffortMinutes, points (PointAmount|null), pointLabel, status, statusLabel, myRoleInRequest, myOfferStatus, workId, createdAt`.
 ```json
@@ -1021,7 +1021,7 @@ Luồng: TL đăng **toàn bộ task** → thành viên **tự nguyện** `offer
 Query `ListHelpRequestsQuery`:
 | Tham số | Kiểu | Ghi chú |
 |---|---|---|
-| `tab` | `HelpRequestTab` | `OPEN` (mặc định: `status=OPEN`); `MY_OFFERS` (tôi có offer `PENDING/ACCEPTED/NOT_SELECTED/WITHDRAWN`); `MY_WORK` (tôi là Helper, work chưa `APPROVED`); `COMPLETED` (`COMPLETED`/`CANCELLED` của nhóm) |
+| `tab` | `HelpRequestTab` | `OPEN` (mặc định: `status=OPEN`); `MY_OFFERS` (tôi có offer `PENDING/ACCEPTED/NOT_SELECTED/WITHDRAWN`); `MY_WORK` (tôi là Helper, work chưa `APPROVED` và chưa hoàn trả); `ASSIGNED` (yêu cầu đã có người: `MATCHED`/`IN_PROGRESS`/`SUBMITTED`, mọi thành viên); `COMPLETED` (`COMPLETED`/`CANCELLED` của nhóm) |
 | `difficulty` | `Difficulty` | |
 | `deadlineFrom`, `deadlineTo` | IsoInstant | |
 | `minPointUnits`, `maxPointUnits` | int | lọc theo P_t (units) |
@@ -1093,7 +1093,7 @@ Không body. `PENDING` → `WITHDRAWN`. Response `200` `SupportOffer`. Lỗi: `4
 Request `ReconfirmOfferRequest`: `{ "helpRequestVersion": 3 }` (xác nhận lại sau khi phạm vi đổi quan trọng). Response `200` `SupportOffer` (`needsReconfirmation=false`; phát lại `SUPPORT_OFFERED`). Lỗi: `409 OFFER_NOT_PENDING`, `409 VERSION_CONFLICT`.
 
 #### `POST /help-requests/{helpRequestId}/accept-offer`
-**Vai trò:** LEAD (REQUESTER) · **Màn hình:** S09 (`Chấp thuận`; "Không chọn" = không có API) · **Owner:** BE-B · **Idempotency:** **REQUIRED**
+**Vai trò:** LEAD (REQUESTER) · **Màn hình:** S09 (`Chấp thuận`; "Không chọn" = `POST /support-offers/{offerId}/decline`, §J.1) · **Owner:** BE-B · **Idempotency:** **REQUIRED**
 Request `AcceptOfferRequest`: `offerId` (Uuid ✔), `version` (number ✔, version của yêu cầu). **Một transaction** (khóa dòng yêu cầu): offer → `ACCEPTED`; các offer còn lại → `NOT_SELECTED` (+ `SUPPORT_NOT_SELECTED`, lịch sự, không lý do); tạo `SupportWork` (`IN_PROGRESS`, snapshot phạm vi/deadline/độ khó/điểm); request → `IN_PROGRESS`; reservation `CONSUMED`; assignment điểm mới `CURRENT` = Helper nhận **100% P_t** (người gốc hết quyền nhận); tạo revision hiệu lực `TL_SUPPORT_HANDOFF` với người thực hiện = Helper (nếu kỳ nguồn đã đóng: tạo vòng kế tiếp theo quy tắc chuyển kỳ, snapshot kỳ cũ giữ nguyên); audit; `SUPPORT_ACCEPTED` (Helper), `POINT_ASSIGNMENT_CHANGED` (người gốc + Helper). **Không ghi ledger.**
 Response `200` `AcceptOfferResponse` = `{ helpRequest, work, task, notSelectedOfferIds }`.
 Lỗi: `403 LEAD_ONLY`, `409 HELP_ALREADY_MATCHED`, `409 HELP_REQUEST_NOT_OPEN`, `409 OFFER_NOT_PENDING`, `409 OFFER_NEEDS_RECONFIRMATION`, `409 VERSION_CONFLICT`. Hai người nhận cùng lúc: người sau nhận `HELP_ALREADY_MATCHED`.
@@ -1142,6 +1142,32 @@ Request `ResolveDiscussionRequest`: `resolution` (`SupportWorkResolution` ✔), 
 - `REOPEN_REQUEST` → như `CANCEL_REQUEST` nhưng đồng thời tạo **yêu cầu công khai mới** `OPEN` (giữ lại P_t); id trả ở `successorHelpRequestId` (work giữ `NEEDS_DISCUSSION` để lưu lịch sử, `UNIQUE(help_request_id)` của work vẫn đúng).
 
 Phát `POINT_ASSIGNMENT_CHANGED` (người gốc/Helper) khi quyền nhận thay đổi. Response `200` `SupportWork`. Lỗi: `403 LEAD_ONLY`, `409 WORK_INVALID_STATE`, `409 VERSION_CONFLICT`.
+
+#### J.1 Bổ sung / thay đổi 01/12/2026 (đối chiếu lại tài liệu Solution 2)
+
+Phần này **thay thế** mô tả cũ ở trên khi mâu thuẫn. Chi tiết lỗi và test: `MinhDungsesion.md`.
+
+**Endpoint & tham số mới**
+- `POST /support-offers/{offerId}/decline` — LEAD đăng yêu cầu; không body; offer `PENDING` → `NOT_SELECTED`, gửi `SUPPORT_NOT_SELECTED` (lịch sự, không lý do); yêu cầu vẫn `OPEN`; gọi lại trả kết quả cũ; người đó được đề nghị lại. Lỗi `403 LEAD_ONLY`, `409 OFFER_NOT_PENDING`.
+- `GET …/help-requests?tab=ASSIGNED`.
+- `POST` và `PATCH` help-requests nhận `deadline?` (ISO): **chỉ** khi hạn task đã qua mà kỳ còn mở; phải ở tương lai, trong kỳ hiện tại và không sau hạn nhóm. Đây là "deadline xử lý tiếp" (L2-6); hạn gốc vẫn giữ trong lịch sử.
+- `resolve-discussion` với `CANCEL_REQUEST`/`REOPEN_REQUEST` dùng được cả khi work `IN_PROGRESS`/`REVISION_REQUESTED` (TL `Kết thúc bàn giao` khi Helper im lặng/rời nhóm), bắt buộc `note`; không dùng được khi có bản nộp chờ duyệt; không tự giao cho ai, không đụng điểm đã xác nhận.
+
+**Quy tắc đổi**
+- Yêu cầu `OPEN` ngừng nhận đề nghị mới khi task đã nộp chờ duyệt / `DONE` / hết kỳ / quá hạn (`offerBlockedReason`).
+- Duyệt bản sửa kế hoạch hoặc đổi tên/phạm vi/hạn khi còn đề nghị → các đề nghị phải xác nhận lại.
+- Chấp thuận bị chặn khi hạn đã qua mà chưa chốt hạn mới (`HANDOFF_DEADLINE_REQUIRED`).
+- Phương án điểm khóa **sau** khi đăng/bàn giao: quỹ thuộc người phụ trách gốc, yêu cầu đang mở được giữ quỹ, quyền nhận thuộc Helper đã chọn.
+- `Cần giúp đỡ` (`POST /tasks/{id}/support-requests`) dùng được cho mọi task đã duyệt chưa `DONE` mình phụ trách, kể cả đã gửi báo cáo, qua cutoff hoặc chờ sửa. Riêng `accept-offer` vẫn bị khóa khi người gốc đã gửi báo cáo của kỳ đang mở (`CHECKPOINT_ALREADY_REPORTED`).
+- Ghi chú `resolve-discussion` không còn được chép vào `reviewNote` của kế hoạch.
+
+**Field mới** (xem `api-types.ts`)
+- `HelpRequestDetail.offerBlockedReason`, `acceptBlockedReason` (`{code,message}|null`).
+- `SupportWork.helperSupportRequestId` (chỉ TL), `currentDeadline`.
+- `CycleTaskRow.originalAssignee`, `currentExecutor`, `points`, `takeover`, `takeoverLabel`, `supportWorkId`.
+- `PointTaskRow.recorded`.
+- `allowedActions` mới: yêu cầu `DECLINE_OFFER`; phần việc `END_HANDOFF`.
+- `GET /tasks/{id}/history` nay có `SUPPORT_HANDOFF`, `POINTS_AWARDED`, `POINTS_REVERSED`.
 
 ---
 
@@ -1455,6 +1481,11 @@ Nghiệm thu chạy bằng test tích hợp (Zonky + `Clock` cố định) gọi
 | `OFFER_HELPER_NOT_ACTIVE` | 409 | Người đề nghị đã rời nhóm nên không thể được chọn (T-12) | `POST …/accept-offer` |
 | `SUPPORT_REQUEST_ALREADY_OPEN` | 409 | Đã có đề nghị hỗ trợ riêng chưa đóng của cùng người gửi cho task này (T-10) | `POST /tasks/{id}/support-requests` |
 | `RATE_LIMITED` | 429 | Đăng nhập sai quá 5 lần/5 phút (theo địa chỉ + email) hoặc 30 lần/5 phút (theo địa chỉ) (H-02) | `POST /auth/login` |
+| `HANDOFF_DEADLINE_REQUIRED` | 409 | Hạn task đã qua, TL phải chốt deadline xử lý tiếp trước khi nhận đề nghị/chấp thuận | `offers`, `reconfirm`, `accept-offer` |
+| `HANDOFF_DEADLINE_INVALID` | 422 | Deadline xử lý tiếp không ở tương lai | `POST`/`PATCH` help-requests |
+| `DEADLINE_CHANGE_NOT_ALLOWED` | 409 | Hạn task chưa qua nên không được gửi `deadline` | `POST`/`PATCH` help-requests |
+| `CHECKPOINT_ALREADY_REPORTED` | 409 | Báo cáo của kỳ đang mở đã gửi; bàn giao/hoàn trả sau giờ chốt và chuyển kỳ | `accept-offer`, `resolve-discussion` |
+| `TASK_CHANGED_SINCE_PUBLISH` | 409 | Task đổi so với nội dung đã đăng | `accept-offer` |
 | `WORK_NOT_SUBMITTABLE` | 409 | Work chưa/không thể nộp (đã nộp, chờ TL chốt vòng, …) | `POST /support-works/{id}/submissions` |
 | `WORK_INVALID_STATE` | 409 | Work không ở trạng thái phù hợp | `unable`, `resolve-discussion` |
 | `POINT_POLICY_NOT_ACTIVE` | 409 | Chưa có phương án điểm | `simulate`, `simulation-candidates` |
@@ -1477,4 +1508,5 @@ Mọi route mở được trực tiếp bằng URL; S06/S07 có link riêng. `Sc
 Nhóm "Bài tập lớn CSDL", múi giờ `Asia/Ho_Chi_Minh`, 5 người: **Minh** (`LEAD`), **An, Bình, Chi, Dung** (`MEMBER`). Lịch: chốt Thứ Sáu 22:00 (`weekday=5`, `cutoffTime="22:00"`). **Kỳ 3** = `(2026-11-13T15:00:00Z, 2026-11-20T15:00:00Z]` (= 13/11 22:00 → 20/11 22:00 giờ VN), `reminderAt = 2026-11-20T08:00:00Z`, **Kỳ 4** đóng `2026-11-27T15:00:00Z`. Task Khó của An: deadline `2026-11-20T13:00:00Z` (20:00 VN), nộp `2026-11-20T12:30:00Z` (19:30 VN); TL yêu cầu sửa, chốt deadline xử lý tiếp `2026-11-27T13:00:00Z`. Điểm: 20% = `200000` units, giỏ 1/2/3 = `33333/66667/100000`; An chuyển task Khó (10%) cho Bình → An 10%, Bình 30%.
 
 ### 10.3 Lịch sử thay đổi
+- **01/12/2026** — bổ sung §J.1 (decline, tab `ASSIGNED`, deadline xử lý tiếp, `END_HANDOFF`, field và mã lỗi mới).
 - **v1.0** — bản đầu: 84 endpoint, điểm chốt là `pointUnits` nguyên + `percentLabel` (theo chỉ đạo điều phối viên, spec 12.8).

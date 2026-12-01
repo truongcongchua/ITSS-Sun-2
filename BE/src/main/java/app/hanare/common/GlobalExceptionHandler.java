@@ -120,6 +120,11 @@ public class GlobalExceptionHandler {
 	ResponseEntity<ApiError> handleDataIntegrity(DataIntegrityViolationException ex) {
 		log.warn("Data integrity violation, traceId={}: {}", TraceIdFilter.currentTraceId(),
 				ex.getMostSpecificCause().getMessage());
+		// SQLSTATE lớp 22 = dữ liệu đầu vào hỏng (vd. ký tự NUL), không phải đua ghi
+		if (ex.getMostSpecificCause() instanceof java.sql.SQLException sql && sql.getSQLState() != null
+				&& sql.getSQLState().startsWith("22")) {
+			return respond(ErrorCode.VALIDATION_FAILED, "Dữ liệu chứa ký tự hoặc giá trị không hợp lệ.", null);
+		}
 		return respond(ErrorCode.VERSION_CONFLICT, null, null);
 	}
 

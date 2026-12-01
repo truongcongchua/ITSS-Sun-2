@@ -57,10 +57,12 @@ public class SupportRequestService {
 	private final TaskReader tasks;
 	private final AuditWriter audit;
 	private final NotificationService notifications;
+	private final app.hanare.task.TaskReader rounds;
 	private final Clock clock;
 
 	public SupportRequestService(JdbcClient jdbc, GroupAccess access, Lookups lookups, TaskReader tasks, AuditWriter audit,
-			NotificationService notifications, Clock clock) {
+			NotificationService notifications, app.hanare.task.TaskReader rounds, Clock clock) {
+		this.rounds = rounds;
 		this.jdbc = jdbc;
 		this.access = access;
 		this.lookups = lookups;
@@ -98,7 +100,9 @@ public class SupportRequestService {
 		}
 		UUID roundId = f.roundId();
 		app.hanare.task.WorkflowLocks.round(jdbc, roundId);
-		app.hanare.task.TaskWritePolicy.requireRoundExecution(jdbc, roundId, clock.instant());
+		if (!app.hanare.task.TaskWritePolicy.canAskForHelp(rounds.require(roundId))) {
+			throw ApiException.invalidState("Task đã nghiệm thu hoặc đang có kết quả chờ TL duyệt nên không gửi đề nghị hỗ trợ.");
+		}
 		// T-10: mỗi người chỉ có MỘT đề nghị riêng chưa đóng cho một task (chống spam thông báo + cờ "Cần hỗ trợ" khó tắt)
 		boolean open = jdbc.sql("SELECT EXISTS (SELECT 1 FROM support_requests WHERE task_id = :t AND requester_id = :u AND status <> 'RESOLVED')")
 				.param("t", taskId).param("u", user.id()).query(Boolean.class).single();
@@ -230,14 +234,17 @@ public class SupportRequestService {
 	}
 
 	private SupportRequestDto view(Row r, GroupMembership viewer) {
-		List<UUID> published = jdbc.sql("SELECT id FROM help_requests WHERE support_request_id = :id ORDER BY created_at")
+		List<UUID> linkedRequests = jdbc.sql("SELECT id FROM help_requests WHERE support_request_id = :id ORDER BY created_at")
 				.param("id", r.id()).query(UUID.class).list();
-		List<String> actions = viewer.isLeader() && !"RESOLVED".equals(r.status()) ? List.of("DECIDE", "PUBLISH_HELP")
-				: List.of();
+		// task đã trên Workspace / đã có người làm thay thì không đăng thêm được: không mời TL bấm một nút luôn thất bại
+		boolean published = jdbc.sql("SELECT EXISTS (SELECT 1 FROM help_requests WHERE task_id = :t AND status <> 'CANCELLED')")
+				.param("t", r.taskId()).query(Boolean.class).single();
+		List<String> actions = !viewer.isLeader() || "RESOLVED".equals(r.status()) ? List.of()
+				: published ? List.of("DECIDE") : List.of("DECIDE", "PUBLISH_HELP");
 		return new SupportRequestDto(r.id(), r.taskId(), lookups.taskTitle(r.taskId()), lookups.user(r.requesterId()),
 				r.obstacleType(), r.status(), r.createdAt(), r.updatedAt(), r.projectId(), r.roundId(), r.description(),
 				r.helpNeeded(), r.impact(), r.expectedDate(), r.decision(), r.leadNote(),
-				r.reviewedBy() == null ? null : lookups.user(r.reviewedBy()), r.reviewedAt(), published, r.version(), actions);
+				r.reviewedBy() == null ? null : lookups.user(r.reviewedBy()), r.reviewedAt(), linkedRequests, r.version(), actions);
 	}
 
 	private static String blankToNull(String s) {

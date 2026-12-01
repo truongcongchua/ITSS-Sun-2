@@ -452,6 +452,40 @@ describe('S05 — TL duyệt kết quả', () => {
   })
 })
 
+describe('S05 — TL yêu cầu sửa và chốt hạn vòng sau ngay trong khung duyệt (L3-4)', () => {
+  it('[UI-09] ô hạn có nhãn riêng; thiếu ngày thì lỗi hiện tại ô ngày; đủ thì gửi kèm carryover', async () => {
+    const api = mockApi([
+      ['GET', TASK, taskDetail({ allowedActions: [TaskAction.REVIEW_RESULT, TaskAction.VIEW_RESULT] })],
+      [
+        'GET',
+        '/task-submissions/sub-1/review-preview',
+        { submissionId: 'sub-1', cutoffAt: '2026-11-20T15:00:00Z', canReview: true, cannotReviewReason: null, authorizedReviewer: MINH, alreadyReviewed: false, awardPreview: null, supportWork: null },
+      ],
+      ['POST', '/task-submissions/sub-1/review', () => apiError(409, 'X', 'dừng ở đây')],
+      ...common(GroupRole.LEAD),
+    ])
+    const user = userEvent.setup()
+    renderApp(pageUrl)
+    await user.click(await screen.findByRole('radio', { name: 'Cần sửa' }))
+    await user.type(screen.getByLabelText(/^Mô tả lỗi hoặc yêu cầu cập nhật/), 'Thiếu bước triển khai tự động')
+    await user.click(screen.getByRole('checkbox', { name: 'Yêu cầu sửa và chuyển kỳ' }))
+    const date = await screen.findByLabelText(/^Hạn xử lý tiếp/)
+    expect(screen.getByLabelText(/^Giờ xử lý tiếp/)).toHaveAttribute('type', 'time')
+    expect(screen.getByLabelText(/^Kỳ xử lý tiếp/).tagName).toBe('SELECT')
+
+    await user.click(screen.getByRole('button', { name: 'Xác nhận quyết định' }))
+    await waitFor(() => expect(date).toHaveAttribute('aria-invalid', 'true'))
+    expect(date).toHaveAccessibleDescription(expect.stringContaining('Chọn ngày và giờ hạn xử lý tiếp'))
+    expect(screen.getByLabelText(/^Mô tả lỗi hoặc yêu cầu cập nhật/)).not.toHaveAttribute('aria-invalid')
+    expect(api.writes('POST', '/task-submissions/sub-1/review')).toHaveLength(0)
+
+    fireEvent.change(date, { target: { value: '2026-11-27' } })
+    await user.click(screen.getByRole('button', { name: 'Xác nhận quyết định' }))
+    await waitFor(() => expect(api.writes('POST', '/task-submissions/sub-1/review')).toHaveLength(1))
+    expect(api.writes('POST', '/task-submissions/sub-1/review')[0]?.body).toMatchObject({ decision: 'FIX_REQUIRED', carryover: { targetCycleId: 'cyc-4' } })
+  })
+})
+
 describe('S05 — TL chốt deadline xử lý tiếp', () => {
   const needsFix = taskDetail({
     taskStatus: TaskStatus.FIX_REQUIRED,

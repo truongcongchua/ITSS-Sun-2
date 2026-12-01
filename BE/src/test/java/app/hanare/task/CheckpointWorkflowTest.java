@@ -39,7 +39,7 @@ class CheckpointWorkflowTest extends B1Base {
 		POST("/api/v1/tasks/"+late.taskId()+"/progress",w.b(),body("note","Ghi quá giờ"),409);
 		MvcResult oldDashboard=GET("/api/v1/groups/"+w.pid()+"/dashboard?cycleId="+w.c1().id(),w.b(),200);
 		List<String> historicalActions=at(oldDashboard,"$.myTasks[0].allowedActions");
-		assertThat(historicalActions).doesNotContain("START","UPDATE_PROGRESS","REPORT_DIFFICULTY","SUBMIT_RESULT");
+		assertThat(historicalActions).doesNotContain("START","UPDATE_PROGRESS","SUBMIT_RESULT").contains("REPORT_DIFFICULTY");
 		assertThat(jdbc.sql("SELECT count(*) FROM task_progress_notes WHERE task_id=:t").param("t",late.taskId()).query(Long.class).single()).isZero();
 	}
 	@Test void memberDraftBatchIsAtomicAndCannotAssignSomeoneElse() throws Exception {
@@ -93,7 +93,8 @@ class CheckpointWorkflowTest extends B1Base {
 		assertThat((String)at(replay,"$.reportId")).isEqualTo(at(sent,"$.reportId"));
 		assertThat(jdbc.sql("SELECT count(*) FROM task_submissions WHERE round_id=:r").param("r",a.roundId()).query(Long.class).single()).isEqualTo(1);
 		POST("/api/v1/tasks/"+b.taskId()+"/progress",w.a(),body("note","Ngoài báo cáo"),409);
-		POST("/api/v1/tasks/"+b.taskId()+"/support-requests",w.a(),support(b.roundId()),409);
+		// Solution 2 §4: "Cần giúp đỡ" gửi riêng TL vẫn dùng được sau khi đã gửi báo cáo (task chưa DONE, chưa có bản nộp chờ duyệt)
+		POST("/api/v1/tasks/"+b.taskId()+"/support-requests",w.a(),support(b.roundId()),201);
 		call(post(report(w)+"/submit").header("Idempotency-Key",key).content(body("items",List.of(),"version",version)),w.a(),409);
 	}
 	@Test void oldReportWithoutPlanReferenceIsExplicitlyUnknown() throws Exception {

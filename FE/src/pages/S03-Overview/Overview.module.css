@@ -265,6 +265,18 @@
   border-radius: var(--radius-input);
 }
 
+/* URL minh chứng dài không được làm tràn ngang trên điện thoại */
+.queueItem a {
+  overflow-wrap: anywhere;
+}
+
+.queueHandoff {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-1);
+}
+
 .reviewBox {
   display: flex;
   flex-direction: column;

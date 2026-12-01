@@ -80,8 +80,11 @@ public class HelpViews {
 	private final Lookups lookups;
 	private final TaskReader tasks;
 	private final EvidenceViews evidence;
+	private final HandoffService handoff;
 
-	public HelpViews(JdbcClient jdbc, Clock clock, Lookups lookups, TaskReader tasks, EvidenceViews evidence) {
+	public HelpViews(JdbcClient jdbc, Clock clock, Lookups lookups, TaskReader tasks, EvidenceViews evidence,
+			HandoffService handoff) {
+		this.handoff = handoff;
 		this.jdbc = jdbc;
 		this.clock = clock;
 		this.lookups = lookups;
@@ -219,7 +222,9 @@ public class HelpViews {
 		return new HelpRequestCard(r.id(), r.projectId(), r.title(), preview(r.description()), r.expectedOutput(),
 				lookups.taskRef(r.taskId()), lookups.user(r.createdBy()), lookups.user(r.beneficiaryId()), r.deadline(),
 				r.difficulty(), r.effort(), PointAmount.ofOrNull(r.units()), pointLabel(r.difficulty(), r.units()), r.status(),
-				requestStatusLabel(r.status()), role(r, w, viewer), mine == null ? null : mine.status(),
+				"OPEN".equals(r.status()) && offerBlocker(r) != null ? "Tạm ngưng nhận đề nghị — chờ TL cập nhật"
+						: requestStatusLabel(r.status()),
+				role(r, w, viewer), mine == null ? null : mine.status(),
 				canSeeWork(r, w, viewer) ? w.id() : null, r.createdAt());
 	}
 
@@ -253,20 +258,28 @@ public class HelpViews {
 			impact = new PointImpact(PointAmount.of(before), PointAmount.of(before + r.units()), PointAmount.delta(r.units()));
 		}
 		List<String> actions = new ArrayList<>();
+		ReasonRef offerBlocked = null;
+		ReasonRef acceptBlocked = null;
 		if ("OPEN".equals(r.status())) {
+			offerBlocked = offerBlocker(r);
+			if (requester) {
+				acceptBlocked = handoff.acceptBlocker(r.projectId(), r.taskId(), r.beneficiaryId(), r.deadline(), r.difficulty())
+						.map(HelpViews::reason).orElse(null);
+			}
 			boolean active = mine != null && ("PENDING".equals(mine.status()) || "ACCEPTED".equals(mine.status()));
-			if (!excluded && !active) {
+			if (!excluded && !active && offerBlocked == null) {
 				actions.add("OFFER_HELP");
 			}
 			if (mine != null && "PENDING".equals(mine.status())) {
 				actions.add("WITHDRAW_OFFER");
-				if (mine.needsReconfirmation()) {
+				if (mine.needsReconfirmation() && offerBlocked == null) {
 					actions.add("RECONFIRM_OFFER");
 				}
 			}
 			if (requester) {
 				if (all.stream().anyMatch(o -> "PENDING".equals(o.status()))) {
 					actions.add("ACCEPT_OFFER");
+					actions.add("DECLINE_OFFER");
 				}
 				actions.add("EDIT");
 				actions.add("CANCEL");
@@ -281,7 +294,45 @@ public class HelpViews {
 				r.description(), r.skillNote(), viewerIsLead ? r.supportRequestId() : null, lookups.user(r.approverId()),
 				mine == null ? null : offerDto(mine), offers, canSeeWork(r, w, viewer) ? workSummary(w, r) : null, impact,
 				r.units() == null ? null : "Điểm được chuyển toàn bộ từ quỹ của task; chỉ ghi sau khi TL duyệt kết quả.",
-				actions, r.version());
+				offerBlocked, acceptBlocked, actions, r.version());
+	}
+
+	private ReasonRef offerBlocker(Req r) {
+		return handoff.offerBlocker(r.projectId(), r.taskId(), r.beneficiaryId(), r.deadline()).map(HelpViews::reason)
+				.orElse(null);
+	}
+
+	private static ReasonRef reason(ApiException e) {
+		return new ReasonRef(e.code(), e.getMessage());
+	}
+
+	// ------------------------------------------------------------------------------------------------ Helper cần TL quyết định
+
+	/** Đề nghị riêng chưa đóng của Helper trên task đang làm thay (§6.8). */
+	public UUID helperSupportRequest(Work w, Req r) {
+		return jdbc.sql("""
+				SELECT id FROM support_requests WHERE task_id = :t AND requester_id = :u AND status IN ('OPEN', 'IN_REVIEW')
+				 ORDER BY created_at DESC, id LIMIT 1
+				""").param("t", r.taskId()).param("u", w.helperId()).query(UUID.class).optional().orElse(null);
+	}
+
+	/** Helper đã gửi đề nghị riêng, hoặc không còn là thành viên đang hoạt động. */
+	public boolean helperNeedsDecision(Work w, Req r) {
+		boolean active = jdbc.sql(
+				"SELECT EXISTS (SELECT 1 FROM project_members WHERE project_id = :p AND user_id = :u AND left_at IS NULL)")
+				.param("p", w.projectId()).param("u", w.helperId()).query(Boolean.class).single();
+		return !active || helperSupportRequest(w, r) != null;
+	}
+
+	/** Phần việc mà lần nộp này thuộc về, chỉ cho người liên quan; null nếu là bản nộp task thường. */
+	public SupportWorkSummary summaryForSubmission(UUID taskSubmissionId, UUID viewer) {
+		Work w = jdbc.sql(WORK_SELECT + " WHERE id = (SELECT work_id FROM support_submissions WHERE task_submission_id = :s)")
+				.param("s", taskSubmissionId).query((rs, i) -> mapWork(rs)).optional().orElse(null);
+		if (w == null) {
+			return null;
+		}
+		Req r = req(w.helpRequestId());
+		return canSeeWork(r, w, viewer) ? workSummary(w, r) : null;
 	}
 
 	// ------------------------------------------------------------------------------------------------ work
@@ -390,8 +441,14 @@ public class HelpViews {
 		if (viewer.equals(w.approverId()) && canReview) {
 			actions.add("REVIEW_RESULT");
 		}
-		if (viewer.equals(r.createdBy()) && "NEEDS_DISCUSSION".equals(w.status()) && "IN_PROGRESS".equals(r.status())) {
-			actions.add("RESOLVE_DISCUSSION");
+		if (viewer.equals(r.createdBy()) && "IN_PROGRESS".equals(r.status())) {
+			boolean running = "IN_PROGRESS".equals(w.status()) || "REVISION_REQUESTED".equals(w.status());
+			if ("NEEDS_DISCUSSION".equals(w.status()) || running && helperNeedsDecision(w, r)) {
+				actions.add("RESOLVE_DISCUSSION");
+			}
+			if (running) {
+				actions.add("END_HANDOFF"); // Helper im lặng vẫn có đường: TL kết thúc bàn giao (có lý do, có lịch sử)
+			}
 		}
 		if ("APPROVED".equals(w.status())) {
 			actions.add("VIEW_CONTRIBUTION");
@@ -402,6 +459,7 @@ public class HelpViews {
 				contribution == null ? null : contribution.status(), w.updatedAt(), w.projectId(), lookups.taskRef(r.taskId()),
 				lookups.user(r.beneficiaryId()), lookups.user(w.approverId()), w.scope(), r.expectedOutput(), w.deadline(),
 				w.difficulty(), pointLabel, roundId, subs, timeline, contribution, latestTaskSub, f.cycleClosesAt(),
-				check.ok(), check.reason(), canReview, w.successorId(), actions, w.version());
+				check.ok(), check.reason(), canReview, w.successorId(),
+				viewer.equals(r.createdBy()) ? helperSupportRequest(w, r) : null, f.deadline(), actions, w.version());
 	}
 }

@@ -10,9 +10,10 @@ import { useFormatters } from '@/lib/timeZoneContext'
 import { zonedTimeToIso } from '@/lib/zonedTime'
 import { TabBar } from '@/pages/S04-Tasks/TabBar'
 import { CreateHelpDialog } from './CreateHelpDialog'
+import { helpPointsLabel } from './helpPoints'
 import styles from './HelpBoard.module.css'
 
-const TABS = [HelpRequestTab.OPEN, HelpRequestTab.MY_OFFERS, HelpRequestTab.MY_WORK, HelpRequestTab.COMPLETED] as const
+const TABS = [HelpRequestTab.OPEN, HelpRequestTab.ASSIGNED, HelpRequestTab.MY_OFFERS, HelpRequestTab.MY_WORK, HelpRequestTab.COMPLETED] as const
 const PAGE_SIZE = 20
 /** 1 điểm % = 10.000 units (hợp đồng 1.5); chỉ đổi đơn vị ô lọc, không tính điểm. */
 const UNITS_PER_POINT = 10_000
@@ -25,7 +26,7 @@ interface Filters {
 }
 const NO_FILTERS: Filters = { difficulty: '', deadlineTo: '', minPoints: '', maxEffort: '' }
 
-/** S08 — Bảng hỗ trợ: yêu cầu công khai do TL đăng (tự nguyện đề nghị), 4 tab + lọc; TL có `+ Đăng yêu cầu`. */
+/** S08 — Bảng hỗ trợ: yêu cầu công khai do TL đăng (tự nguyện đề nghị), 5 tab + lọc; TL có `+ Đăng yêu cầu`. */
 export default function S08HelpBoard() {
   const t = useT()
   const f = useFormatters()
@@ -138,7 +139,7 @@ export default function S08HelpBoard() {
                   taskTitle={request.task.title}
                   requesterName={request.postedBy.name}
                   difficultyLabel={t(`status.difficulty.${request.difficulty}`)}
-                  pointsLabel={request.points ? t('helpBoard.pointsAfterApproval', { points: f.pointsLabel(request.points, { signed: true }) }) : undefined}
+                  pointsLabel={request.points ? helpPointsLabel(t, request.status, request.points) : undefined}
                   effortLabel={request.estimatedEffortMinutes ? t('helpBoard.effortMinutes', { minutes: request.estimatedEffortMinutes }) : undefined}
                   deadline={request.deadline}
                   status={{ tone: chip('help', request.status).tone, label: request.statusLabel }}

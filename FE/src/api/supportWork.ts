@@ -53,7 +53,8 @@ export function useSupportWork(workId: string | null) {
 export function useRefreshSupportData(groupId: string) {
   const queryClient = useQueryClient()
   return () => {
-    for (const key of [supportWorkKeys.all, ['help'], ['tasks'], ['points'], ['notifications'], dashboardKeyPrefix(groupId)]) {
+    // ['support']: quyết định trên phần việc cũng đóng đề nghị riêng của người làm thay
+    for (const key of [supportWorkKeys.all, ['help'], ['tasks'], ['points'], ['support'], ['notifications'], dashboardKeyPrefix(groupId)]) {
       void queryClient.invalidateQueries({ queryKey: key })
     }
   }

@@ -133,7 +133,9 @@ public class MemberTaskBoardService {
 					"Task đã được nghiệm thu.")) : publishBlocker(projectId, taskId, memberId, hr);
 			counts.merge(l.section(), 1, Integer::sum);
 			tasks.add(J.o("task", l.summary(), "section", l.section(), "overdue", "OVERDUE".equals(l.section()),
-					"needsHelp", !done && sr != null, "awaitingReview", "AWAITING_REVIEW".equals(l.section()), "done", done,
+					"needsHelp", !done && sr != null,
+					// nhãn riêng "chờ duyệt" đi theo bản nộp, dù dòng đang nằm ở nhóm quá hạn hay cần hỗ trợ
+					"awaitingReview", !done && "SUBMITTED".equals(l.summary().get("taskStatus")), "done", done,
 					"supportRequestId", done || sr == null ? null : sr[0], "supportRequestStatus", done || sr == null ? null : sr[1],
 					"helpRequestId", hr == null ? null : hr[0], "helpRequestStatus", hr == null ? null : hr[1],
 					"canPublishToWorkspace", blocker.isEmpty(), "publishBlockedCode", blocker.map(ApiException::code).orElse(null),
@@ -154,7 +156,7 @@ public class MemberTaskBoardService {
 		}
 		TaskFacts f = facts.get();
 		try {
-			handoff.requireTransferable(f);
+			handoff.requirePublishable(f);
 		}
 		catch (ApiException e) {
 			return Optional.of(e);

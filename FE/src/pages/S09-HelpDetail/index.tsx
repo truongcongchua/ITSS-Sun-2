@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
-import { useAcceptOffer, useCancelHelpRequest, useCreateOffer, useHelpRequest, useReconfirmOffer, useWithdrawOffer } from '@/api/help'
+import { useAcceptOffer, useCancelHelpRequest, useCreateOffer, useDeclineOffer, useHelpRequest, useReconfirmOffer, useWithdrawOffer } from '@/api/help'
 import { hasStatus, isApiError } from '@/api/errors'
-import { HelpRequestAction, SupportOfferStatus, type HelpRequestDetail, type SupportOffer } from '@/api/types'
+import { ErrorCode, HelpRequestAction, HelpRequestStatus, HelpRoleInRequest, SupportOfferStatus, type HelpRequestDetail, type SupportOffer } from '@/api/types'
+import { useCurrentUser } from '@/app/auth/authContext'
 import { useGroup } from '@/app/group/groupContext'
 import { paths } from '@/app/routes'
 import {
@@ -25,7 +26,13 @@ import {
 } from '@/components'
 import { useT } from '@/i18n'
 import { useFormatters } from '@/lib/timeZoneContext'
+import { BlockedNextStep } from '@/pages/S08-HelpBoard/BlockedNextStep'
+import { helpPointsLabel } from '@/pages/S08-HelpBoard/helpPoints'
+import { EditHelpDialog } from './EditHelpDialog'
 import styles from './HelpDetail.module.css'
+
+/** id của khối nêu lý do bị chặn: nút bị tắt trỏ `aria-describedby` vào đây. */
+const BLOCKED_ID = 'help-blocked'
 
 /** S09 — Chi tiết yêu cầu hỗ trợ: phạm vi/hạn/điểm do server trả; đề nghị tự nguyện, bỏ qua không để lại dấu vết. */
 export default function S09HelpDetail() {
@@ -58,6 +65,22 @@ function Detail({ data, groupId, onReload }: { data: HelpRequestDetail; groupId:
   const chip = useStatusChip()
   const can = (action: HelpRequestAction) => data.allowedActions.includes(action)
   const impact = data.myImpact
+  const closed = data.status === HelpRequestStatus.COMPLETED || data.status === HelpRequestStatus.CANCELLED
+  const work = data.work
+  // giữ hộp thoại ở đây: nó phải còn khi server đổi trạng thái giữa chừng (hết `OFFER_HELP`) để báo vì sao
+  const [offering, setOffering] = useState(false)
+  const [editing, setEditing] = useState(false)
+  const me = useCurrentUser()
+  const requester = data.myRoleInRequest === HelpRoleInRequest.REQUESTER
+  // lý do do server tính: người đăng xem lý do chưa chấp thuận được, người khác xem lý do tạm ngưng nhận đề nghị
+  const blocked =
+    data.status === HelpRequestStatus.OPEN ? ((requester ? data.acceptBlockedReason : null) ?? data.offerBlockedReason) : null
+  // người lẽ ra đề nghị được (không phải người đăng/được hỗ trợ/duyệt, chưa có đề nghị đang hiệu lực)
+  const wouldOffer =
+    data.myRoleInRequest === HelpRoleInRequest.VIEWER &&
+    data.resultApprover.userId !== me.userId &&
+    data.myOffer?.status !== SupportOfferStatus.PENDING &&
+    data.myOffer?.status !== SupportOfferStatus.ACCEPTED
 
   return (
     <>
@@ -73,6 +96,8 @@ function Detail({ data, groupId, onReload }: { data: HelpRequestDetail; groupId:
               { label: t('fields.task'), value: <Link to={paths.task(groupId, data.task.id)}>{data.task.title}</Link> },
               { label: t('fields.requester'), value: data.postedBy.name },
               { label: t('helpDetail.beneficiary'), value: data.beneficiary.name },
+              // đã có người nhận: người liên quan (chỉ khi đó server mới trả `work`) thấy ai đang/đã làm thay
+              work ? { label: t(closed ? 'helpDetail.helperPast' : 'helpDetail.helperNow'), value: work.helper.name } : null,
               { label: t('helpDetail.approver'), value: data.resultApprover.name },
               { label: t('helpDetail.output'), value: data.expectedOutput },
               { label: t('fields.deadline'), value: <time dateTime={data.deadline}>{f.dateTime(data.deadline)}</time> },
@@ -80,10 +105,20 @@ function Detail({ data, groupId, onReload }: { data: HelpRequestDetail; groupId:
               { label: t('fields.effort'), value: data.estimatedEffortMinutes ? t('helpBoard.effortMinutes', { minutes: data.estimatedEffortMinutes }) : null },
               {
                 label: t('fields.points'),
-                value: data.points ? <PointsText>{t('helpBoard.pointsAfterApproval', { points: f.pointsLabel(data.points, { signed: true }) })}</PointsText> : t('helpDetail.noPoints'),
+                value: data.points ? <PointsText>{helpPointsLabel(t, data.status, data.points)}</PointsText> : t('helpDetail.noPoints'),
               },
             ]}
           />
+          {work && !work.pointRecorded && !closed && data.points ? (
+            <p className={styles.note}>
+              <StatusChip tone="pending" size="sm" label={t('handoff.pendingNoPoints')} />
+            </p>
+          ) : null}
+          {closed ? null : (
+            <p className={styles.note}>
+              <strong>{t('helpDetail.conditionShort')}</strong>
+            </p>
+          )}
           <h2 className={styles.h2}>{t('helpDetail.scope')}</h2>
           <p className={styles.pre}>{data.description}</p>
           {data.skillNotes ? (
@@ -92,7 +127,7 @@ function Detail({ data, groupId, onReload }: { data: HelpRequestDetail; groupId:
               <p className={styles.pre}>{data.skillNotes}</p>
             </>
           ) : null}
-          {data.pointExplanation ? <p className={styles.note}>{data.pointExplanation}</p> : null}
+          {data.pointExplanation && !closed ? <p className={styles.note}>{data.pointExplanation}</p> : null}
           {impact ? (
             <p className={styles.note}>
               {t('helpDetail.impact', { before: impact.potentialBefore.percentLabel, after: impact.potentialAfter.percentLabel })}{' '}
@@ -101,9 +136,31 @@ function Detail({ data, groupId, onReload }: { data: HelpRequestDetail; groupId:
           ) : null}
         </Card>
 
-        {can(HelpRequestAction.OFFER_HELP) ? <OfferBlock data={data} groupId={groupId} onReload={onReload} /> : null}
-        {data.myOffer && data.myOffer.status !== SupportOfferStatus.WITHDRAWN ? <MyOfferBlock data={data} offer={data.myOffer} groupId={groupId} /> : null}
-        {can(HelpRequestAction.ACCEPT_OFFER) || data.offers.length > 0 ? <OffersBlock data={data} groupId={groupId} onReload={onReload} /> : null}
+        {blocked ? (
+          <div className={styles.stack}>
+            <InlineError id={BLOCKED_ID} tone="warning" message={blocked.message} />
+            {requester ? (
+              <div>
+                <NextStep data={data} groupId={groupId} code={blocked.code} onEdit={() => setEditing(true)} />
+              </div>
+            ) : null}
+            {data.offerBlockedReason && wouldOffer ? (
+              <div>
+                <Button size="lg" disabled aria-describedby={BLOCKED_ID}>
+                  {t('copy.offerHelp')}
+                </Button>
+              </div>
+            ) : null}
+          </div>
+        ) : null}
+        {can(HelpRequestAction.OFFER_HELP) ? <OfferBlock groupId={groupId} onOffer={() => setOffering(true)} /> : null}
+        {offering ? <OfferDialog data={data} groupId={groupId} onClose={() => setOffering(false)} onReload={onReload} /> : null}
+        {data.myOffer && data.myOffer.status !== SupportOfferStatus.WITHDRAWN ? (
+          <MyOfferBlock data={data} offer={data.myOffer} groupId={groupId} onReload={onReload} />
+        ) : null}
+        {can(HelpRequestAction.ACCEPT_OFFER) || data.offers.length > 0 ? (
+          <OffersBlock data={data} groupId={groupId} onReload={onReload} onEdit={() => setEditing(true)} />
+        ) : null}
         {can(HelpRequestAction.OPEN_WORK) ? (
           <div>
             <ButtonLink to={paths.task(groupId, data.task.id)} icon="arrow-right">
@@ -111,16 +168,32 @@ function Detail({ data, groupId, onReload }: { data: HelpRequestDetail; groupId:
             </ButtonLink>
           </div>
         ) : null}
-        {can(HelpRequestAction.CANCEL) ? <CancelBlock data={data} groupId={groupId} /> : null}
+        {can(HelpRequestAction.EDIT) ? (
+          <div>
+            <Button variant="secondary" icon="edit" onClick={() => setEditing(true)}>
+              {t('helpDetail.edit')}
+            </Button>
+          </div>
+        ) : null}
+        {editing ? <EditHelpDialog data={data} groupId={groupId} onClose={() => setEditing(false)} onReload={onReload} /> : null}
+        {can(HelpRequestAction.CANCEL) ? <CancelBlock data={data} groupId={groupId} onReload={onReload} /> : null}
       </div>
     </>
   )
 }
 
-/** Thành viên khác: `Mình có thể hỗ trợ` → dialog tóm tắt → `Gửi đề nghị`. Có `Để sau` không lưu gì. */
-function OfferBlock({ data, groupId, onReload }: { data: HelpRequestDetail; groupId: string; onReload: () => void }) {
+/** Bước tiếp theo của người đăng khi bị chặn: cập nhật deadline ngay trên yêu cầu, còn lại làm trên task. */
+function NextStep({ data, groupId, code, onEdit }: { data: HelpRequestDetail; groupId: string; code: string | null; onEdit: () => void }) {
   const t = useT()
-  const [open, setOpen] = useState(false)
+  if (code === ErrorCode.HANDOFF_DEADLINE_REQUIRED && data.allowedActions.includes(HelpRequestAction.EDIT)) {
+    return <Button onClick={onEdit}>{t('helpDetail.updateDeadline')}</Button>
+  }
+  return <BlockedNextStep groupId={groupId} taskId={data.task.id} code={code} />
+}
+
+/** Thành viên khác: `Mình có thể hỗ trợ` → dialog tóm tắt → `Gửi đề nghị`. Có `Để sau` không lưu gì. */
+function OfferBlock({ groupId, onOffer }: { groupId: string; onOffer: () => void }) {
+  const t = useT()
   return (
     <Card as="section" aria-labelledby="offer-heading" accent="info">
       <h2 id="offer-heading" className={styles.h2}>
@@ -128,14 +201,13 @@ function OfferBlock({ data, groupId, onReload }: { data: HelpRequestDetail; grou
       </h2>
       <p>{t('helpDetail.reassure')}</p>
       <div className={styles.actions}>
-        <Button size="lg" onClick={() => setOpen(true)}>
+        <Button size="lg" onClick={onOffer}>
           {t('copy.offerHelp')}
         </Button>
         <ButtonLink to={paths.help(groupId)} variant="ghost">
           {t('helpDetail.later')}
         </ButtonLink>
       </div>
-      {open ? <OfferDialog data={data} groupId={groupId} onClose={() => setOpen(false)} onReload={onReload} /> : null}
     </Card>
   )
 }
@@ -146,9 +218,14 @@ function OfferDialog({ data, groupId, onClose, onReload }: { data: HelpRequestDe
   const toast = useToast()
   const create = useCreateOffer(groupId, data.id)
   const [message, setMessage] = useState('')
-  const [acknowledged, setAcknowledged] = useState(false)
+  // xác nhận gắn với đúng phiên bản đã đọc: phạm vi/hạn đổi thì phải đọc và đánh dấu lại
+  const [ackVersion, setAckVersion] = useState<number | null>(null)
+  const acknowledged = ackVersion === data.version
   const [showAckError, setShowAckError] = useState(false)
-  const matched = isApiError(create.error) && create.error.code === 'HELP_ALREADY_MATCHED'
+  // không còn nhận đề nghị (đã có người / đã đóng): chỉ còn lối quay về bảng
+  const matched =
+    (isApiError(create.error) && create.error.code === 'HELP_ALREADY_MATCHED') ||
+    (create.isError && !data.allowedActions.includes(HelpRequestAction.OFFER_HELP))
 
   function send() {
     if (create.isPending) return
@@ -192,18 +269,24 @@ function OfferDialog({ data, groupId, onClose, onReload }: { data: HelpRequestDe
         <MetaList
           items={[
             { label: t('fields.task'), value: data.title },
+            { label: t('helpDetail.beneficiary'), value: data.beneficiary.name },
+            { label: t('fields.difficulty'), value: t(`status.difficulty.${data.difficulty}`) },
             { label: t('helpDetail.output'), value: data.expectedOutput },
             { label: t('fields.deadline'), value: f.dateTime(data.deadline) },
             { label: t('fields.points'), value: data.points ? t('helpBoard.pointsAfterApproval', { points: f.pointsLabel(data.points, { signed: true }) }) : null },
             { label: t('helpDetail.preview'), value: data.myImpact ? t('helpDetail.impactShort', { before: data.myImpact.potentialBefore.percentLabel, after: data.myImpact.potentialAfter.percentLabel }) : null },
           ]}
         />
+        <div>
+          <h3 className={styles.h2}>{t('helpDetail.scope')}</h3>
+          <p className={styles.pre}>{data.description}</p>
+        </div>
         <p className={styles.note}>{t('helpDetail.condition')}</p>
         <FormField label={t('helpDetail.message')} hint={t('common.optional')}>
           <Textarea rows={2} maxLength={500} value={message} onChange={(event) => setMessage(event.target.value)} />
         </FormField>
         <label className={styles.check}>
-          <input type="checkbox" checked={acknowledged} onChange={(event) => setAcknowledged(event.target.checked)} />
+          <input type="checkbox" checked={acknowledged} onChange={(event) => setAckVersion(event.target.checked ? data.version : null)} />
           <span>{t('helpDetail.acknowledge')}</span>
         </label>
         {showAckError && !acknowledged ? <p role="alert" className={styles.error}>{t('helpDetail.errAcknowledge')}</p> : null}
@@ -214,12 +297,15 @@ function OfferDialog({ data, groupId, onClose, onReload }: { data: HelpRequestDe
 }
 
 /** Đề nghị của tôi: chờ phản hồi (rút / xác nhận lại), được chọn, hoặc chưa được chọn lần này. */
-function MyOfferBlock({ data, offer, groupId }: { data: HelpRequestDetail; offer: SupportOffer; groupId: string }) {
+function MyOfferBlock({ data, offer, groupId, onReload }: { data: HelpRequestDetail; offer: SupportOffer; groupId: string; onReload: () => void }) {
   const t = useT()
   const toast = useToast()
   const withdraw = useWithdrawOffer(groupId)
   const reconfirm = useReconfirmOffer(groupId)
   const error = withdraw.error ?? reconfirm.error
+  const reloadOnConflict = (failure: unknown) => {
+    if (hasStatus(failure, 409)) onReload()
+  }
   return (
     <Card as="section" aria-labelledby="my-offer-heading" accent={offer.status === SupportOfferStatus.ACCEPTED ? 'success' : 'pending'}>
       <h2 id="my-offer-heading" className={styles.h2}>
@@ -227,39 +313,65 @@ function MyOfferBlock({ data, offer, groupId }: { data: HelpRequestDetail; offer
       </h2>
       {offer.status === SupportOfferStatus.PENDING ? <p>{offer.needsReconfirmation ? t('helpDetail.needsReconfirm') : t('helpDetail.offerPending')}</p> : null}
       {offer.status === SupportOfferStatus.ACCEPTED ? <p>{t('helpDetail.offerAccepted')}</p> : null}
-      {offer.status === SupportOfferStatus.NOT_SELECTED ? <p>{t('helpDetail.offerNotSelected')}</p> : null}
+      {offer.status === SupportOfferStatus.NOT_SELECTED ? (
+        <p>
+          {t(
+            data.status === HelpRequestStatus.OPEN
+              ? 'helpDetail.offerDeclined'
+              : data.status === HelpRequestStatus.CANCELLED
+                ? 'helpDetail.offerClosed'
+                : 'helpDetail.offerNotSelected',
+          )}
+        </p>
+      ) : null}
       {offer.status === SupportOfferStatus.PENDING ? (
         <div className={styles.actions}>
           {offer.needsReconfirmation ? (
             <Button
               loading={reconfirm.isPending}
-              onClick={() => reconfirm.mutate({ offerId: offer.id, helpRequestVersion: data.version }, { onSuccess: () => toast.success(t('helpDetail.reconfirmed')) })}
+              disabled={!!data.offerBlockedReason}
+              aria-describedby={data.offerBlockedReason ? BLOCKED_ID : undefined}
+              onClick={() =>
+                reconfirm.mutate(
+                  { offerId: offer.id, helpRequestVersion: data.version },
+                  { onSuccess: () => toast.success(t('helpDetail.reconfirmed')), onError: reloadOnConflict },
+                )
+              }
             >
               {t('helpDetail.reconfirm')}
             </Button>
           ) : null}
-          <Button variant="secondary" loading={withdraw.isPending} onClick={() => withdraw.mutate(offer.id, { onSuccess: () => toast.success(t('helpDetail.withdrawn')) })}>
+          <Button
+            variant="secondary"
+            loading={withdraw.isPending}
+            onClick={() => withdraw.mutate(offer.id, { onSuccess: () => toast.success(t('helpDetail.withdrawn')), onError: reloadOnConflict })}
+          >
             {t('helpDetail.withdraw')}
           </Button>
         </div>
       ) : null}
-      {error ? <InlineError error={error} /> : null}
+      {/* cùng lý do đã nêu ở khối chặn phía trên thì không lặp */}
+      {error && !(isApiError(error) && error.code === data.offerBlockedReason?.code) ? <InlineError error={error} /> : null}
     </Card>
   )
 }
 
-/** TL (người đăng): xem những người đã đề nghị, chọn một Helper. `Không chọn` không gọi API — chỉ ẩn khỏi danh sách đang xem. */
-function OffersBlock({ data, groupId, onReload }: { data: HelpRequestDetail; groupId: string; onReload: () => void }) {
+/** TL (người đăng): xem những người đã đề nghị; `Chấp thuận` một người hoặc `Không chọn` từng đề nghị (lịch sự, không lý do). */
+function OffersBlock({ data, groupId, onReload, onEdit }: { data: HelpRequestDetail; groupId: string; onReload: () => void; onEdit: () => void }) {
   const t = useT()
   const f = useFormatters()
   const toast = useToast()
   const navigate = useNavigate()
   const accept = useAcceptOffer(groupId, data.id)
+  const decline = useDeclineOffer(groupId)
   const [target, setTarget] = useState<SupportOffer | null>(null)
-  const [hidden, setHidden] = useState<string[]>([])
   const [accepted, setAccepted] = useState(false)
   const canAccept = data.allowedActions.includes(HelpRequestAction.ACCEPT_OFFER)
-  const offers = data.offers.filter((offer) => !hidden.includes(offer.id))
+  const canDecline = data.allowedActions.includes(HelpRequestAction.DECLINE_OFFER)
+  const acceptBlocked = data.acceptBlockedReason
+  // server trả MỌI đề nghị (kể cả đã rút / không được chọn): đang chờ lên đầu, chỉ đề nghị đang chờ mới có nút
+  const offers = [...data.offers].sort((a, b) => Number(b.status === SupportOfferStatus.PENDING) - Number(a.status === SupportOfferStatus.PENDING))
+  const chip = useStatusChip()
 
   useEffect(() => {
     // Sau khi chấp thuận, cùng task xuất hiện trong My Tasks của Helper: về chi tiết task, không có màn thực hiện riêng.
@@ -271,29 +383,59 @@ function OffersBlock({ data, groupId, onReload }: { data: HelpRequestDetail; gro
       <h2 id="offers-heading" className={styles.h2}>
         {t('helpDetail.offersTitle')}
       </h2>
-      {offers.length === 0 ? <p className={styles.note}>{t('helpDetail.noOffers')}</p> : null}
+      {data.offers.length === 0 ? <p className={styles.note}>{t('helpDetail.noOffers')}</p> : null}
       <ul className={styles.offers}>
         {offers.map((offer) => (
           <li key={offer.id} className={styles.offer}>
             <div>
-              <strong>{offer.helper.name}</strong> <span className={styles.note}>{f.relative(offer.createdAt)}</span>
+              <strong>{offer.helper.name}</strong> <span className={styles.note}>{f.relative(offer.createdAt)}</span>{' '}
+              <StatusChip size="sm" {...chip('offer', offer.status)} />
               {offer.needsReconfirmation ? <StatusChip tone="warning" size="sm" label={t('helpDetail.awaitingReconfirm')} /> : null}
               {offer.message ? <p className={styles.pre}>{offer.message}</p> : null}
             </div>
-            {canAccept ? (
+            {(canAccept || canDecline) && offer.status === SupportOfferStatus.PENDING ? (
               <div className={styles.actions}>
-                <Button disabled={offer.needsReconfirmation} onClick={() => setTarget(offer)}>
-                  {t('helpDetail.accept')}
-                </Button>
-                <Button variant="ghost" onClick={() => setHidden((ids) => [...ids, offer.id])}>
-                  {t('helpDetail.skip')}
-                </Button>
+                {canAccept ? (
+                  <Button
+                    disabled={offer.needsReconfirmation || !!acceptBlocked}
+                    aria-describedby={acceptBlocked ? BLOCKED_ID : undefined}
+                    onClick={() => setTarget(offer)}
+                  >
+                    {t('helpDetail.accept')}
+                  </Button>
+                ) : null}
+                {canDecline ? (
+                  <Button
+                    variant="ghost"
+                    loading={decline.isPending && decline.variables === offer.id}
+                    onClick={() => {
+                      if (decline.isPending) return
+                      decline.mutate(offer.id, {
+                        onSuccess: () => toast.success(t('helpDetail.declined')),
+                        onError: (error) => {
+                          if (hasStatus(error, 409)) onReload()
+                        },
+                      })
+                    }}
+                  >
+                    {t('helpDetail.skip')}
+                  </Button>
+                ) : null}
               </div>
             ) : null}
           </li>
         ))}
       </ul>
-      {accept.isError && !target ? <InlineError error={accept.error} /> : null}
+      {decline.isError ? <InlineError error={decline.error} /> : null}
+      {/* sau khi tải lại, nếu server đã nêu lý do chặn thì khối phía trên đảm nhiệm — không lặp */}
+      {accept.isError && !target && !acceptBlocked ? (
+        <div className={styles.stack}>
+          <InlineError error={accept.error} />
+          <div>
+            <NextStep data={data} groupId={groupId} code={isApiError(accept.error) ? accept.error.code : null} onEdit={onEdit} />
+          </div>
+        </div>
+      ) : null}
       <ConfirmDialog
         open={!!target}
         title={t('helpDetail.acceptTitle', { name: target?.helper.name ?? '' })}
@@ -323,7 +465,7 @@ function OffersBlock({ data, groupId, onReload }: { data: HelpRequestDetail; gro
   )
 }
 
-function CancelBlock({ data, groupId }: { data: HelpRequestDetail; groupId: string }) {
+function CancelBlock({ data, groupId, onReload }: { data: HelpRequestDetail; groupId: string; onReload: () => void }) {
   const t = useT()
   const toast = useToast()
   const cancel = useCancelHelpRequest(groupId, data.id)
@@ -350,7 +492,10 @@ function CancelBlock({ data, groupId }: { data: HelpRequestDetail; groupId: stri
                 setOpen(false)
                 toast.success(t('helpDetail.cancelled'))
               },
-              onError: () => setOpen(false),
+              onError: (error) => {
+                setOpen(false)
+                if (hasStatus(error, 409)) onReload()
+              },
             },
           )
         }

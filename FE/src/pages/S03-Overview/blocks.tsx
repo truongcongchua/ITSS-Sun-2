@@ -168,7 +168,7 @@ export function MyTasksBlock({
   )
 }
 
-/** 4. Checkpoint tiếp theo: khung mở/chốt, múi giờ, giờ nhắc −7h; số task phải báo cáo, đã/chưa phản hồi. */
+/** 4. Checkpoint tiếp theo: khung mở/chốt, múi giờ, giờ nhắc; số task phải báo cáo, đã/chưa phản hồi. */
 export function CheckpointBlock({ groupId, checkpoint }: { groupId: string; checkpoint: NextCheckpointCard | null }) {
   const t = useT()
   const chip = useStatusChip()
@@ -182,6 +182,12 @@ export function CheckpointBlock({ groupId, checkpoint }: { groupId: string; chec
   }
   const { cycle } = checkpoint
   const report = chip('report', checkpoint.myReportState)
+  // Lịch chung của nhóm: khoảng nhắc lấy từ chính kỳ (closesAt − reminderAt), không ghi cứng số giờ.
+  const lead = Math.round((Date.parse(cycle.closesAt) - Date.parse(cycle.reminderAt)) / 60_000)
+  const duration =
+    lead % 60 === 0
+      ? t('overview.reminderHours', { hours: lead / 60 })
+      : t('overview.reminderHoursMinutes', { hours: Math.floor(lead / 60), minutes: lead % 60 })
   return (
     <Section id="ov-checkpoint" title={t('overview.checkpointTitle')}>
       <p className={styles.cycleLabel}>{cycle.label}</p>
@@ -189,7 +195,7 @@ export function CheckpointBlock({ groupId, checkpoint }: { groupId: string; chec
         items={[
           { label: t('overview.checkpointOpens'), value: <time dateTime={cycle.opensAt}>{f.dateTime(cycle.opensAt)}</time> },
           { label: t('overview.checkpointCloses'), value: <time dateTime={cycle.closesAt}>{f.dateTime(cycle.closesAt)}</time> },
-          { label: t('overview.checkpointReminder'), value: <time dateTime={cycle.reminderAt}>{f.dateTime(cycle.reminderAt)}</time> },
+          { label: t('overview.checkpointReminder', { duration }), value: <time dateTime={cycle.reminderAt}>{f.dateTime(cycle.reminderAt)}</time> },
           { label: t('overview.checkpointTimezone'), value: cycle.timezone },
         ]}
       />
@@ -277,7 +283,8 @@ export function HelpBlock({ groupId, help }: { groupId: string; help: HelpCardDa
                   request.points ? t('overview.helpWhenApproved', { points: f.pointsLabel(request.points, { signed: true }) }) : undefined
                 }
                 deadline={request.deadline}
-                status={chip('help', request.status)}
+                // nhãn của server: yêu cầu OPEN có thể đang tạm ngưng nhận đề nghị
+                status={{ tone: chip('help', request.status).tone, label: request.statusLabel }}
               />
             </li>
           ))}

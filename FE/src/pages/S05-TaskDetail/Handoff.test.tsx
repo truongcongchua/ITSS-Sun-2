@@ -163,7 +163,7 @@ describe('S05 — task nhận làm thay (Solution 2)', () => {
     expect(call?.headers.get('Idempotency-Key')).toBeTruthy()
   })
 
-  it('[S2-D2] TL duyệt ở khung duyệt CHUNG: nhãn `Nhận làm thay`, Helper hiện tại + người gốc, minh chứng, P_t, Chấp nhận / Cần sửa / Cần cập nhật', async () => {
+  it('[S2-D2][FE-10] TL duyệt ở khung duyệt CHUNG: nhãn `Nhận làm thay`, Helper hiện tại + người gốc, minh chứng, P_t, Chấp nhận / Cần sửa / Cần bổ sung', async () => {
     const preview: ReviewPreviewResponse = {
       submission: { ...submission1, submittedBy: BINH, evidence: [{ type: 'URL', url: 'https://github.com/x/y/pull/9', label: 'PR #9' }] },
       task: taskSummary(),
@@ -211,7 +211,7 @@ describe('S05 — task nhận làm thay (Solution 2)', () => {
     expect(within(box).getByText('Chưa tính điểm — chờ nghiệm thu')).toBeInTheDocument()
     expect(within(box).getByRole('link', { name: 'PR #9' })).toHaveAttribute('href', 'https://github.com/x/y/pull/9')
     const review = screen.getByRole('heading', { name: 'Kiểm tra kết quả' }).closest('section') as HTMLElement
-    for (const label of ['Chấp nhận', 'Cần sửa', 'Cần cập nhật']) expect(await within(review).findByRole('radio', { name: label })).toBeInTheDocument()
+    for (const label of ['Chấp nhận', 'Cần sửa', 'Cần bổ sung']) expect(await within(review).findByRole('radio', { name: label })).toBeInTheDocument()
     expect(await within(review).findByText('+10,0000 điểm % cho Bình từ task Thiết kế API của An')).toBeInTheDocument()
     // chỉ có MỘT khung duyệt: không có điều hướng sang màn xác nhận riêng
     expect(document.querySelectorAll('a[href$="/review"]')).toHaveLength(0)
@@ -223,7 +223,7 @@ describe('S05 — task nhận làm thay (Solution 2)', () => {
       [
         'GET',
         `/support-works/${WORK_ID}`,
-        supportWork({ status: SupportWorkStatus.NEEDS_DISCUSSION, helpRequestStatus: 'CANCELLED', successorHelpRequestId: 'help-2', allowedActions: [] }),
+        supportWork({ status: SupportWorkStatus.NEEDS_DISCUSSION, helpRequestStatus: 'CANCELLED', successorHelpRequestId: 'help-2', allowedActions: [], roundId: null, pointLabel: '+10,0000 điểm % khi TL duyệt (chưa ghi điểm)' }),
       ],
       ...shell(GroupRole.LEAD),
     ])
@@ -235,6 +235,11 @@ describe('S05 — task nhận làm thay (Solution 2)', () => {
     expect(within(section).queryByText('Cần trao đổi thêm')).not.toBeInTheDocument()
     expect(within(section).queryByText(/đang làm thay/)).not.toBeInTheDocument()
     expect(screen.queryByTestId('handoff-pending-points')).not.toBeInTheDocument()
+    // [UI-07] khối phạm vi không còn nói như đang làm thay; [UI-08] không có vòng nào đang chờ chốt cho phần việc đã trả
+    expect(within(section).queryByText('Chưa tính điểm — chờ nghiệm thu')).not.toBeInTheDocument()
+    expect(within(section).queryByText(/khi TL duyệt/)).not.toBeInTheDocument()
+    expect(within(section).getByText('Đã hoàn trả — không ghi điểm cho người làm thay')).toBeInTheDocument()
+    expect(within(section).queryByText('Đang chờ TL chốt deadline xử lý tiếp cho vòng mới.')).not.toBeInTheDocument()
   })
 
   it('[T-04] sau CANCEL_REQUEST (không đăng lại): hiện đã hoàn trả cho người gốc, không có link yêu cầu mới', async () => {

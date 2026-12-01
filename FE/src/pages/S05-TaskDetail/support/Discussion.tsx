@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
@@ -6,7 +7,7 @@ import { isApiError } from '@/api/errors'
 import { useRefreshSupportData, useReportUnable, useResolveDiscussion } from '@/api/supportWork'
 import { SupportWorkResolution, type SupportWork } from '@/api/types'
 import { paths } from '@/app/routes'
-import { Button, Card, FormField, InlineError, Modal, Textarea, useToast } from '@/components'
+import { Button, Card, ConfirmDialog, FormField, InlineError, Modal, Textarea, useToast } from '@/components'
 import { useT, type MessageKey } from '@/i18n'
 import styles from './SupportWork.module.css'
 import { useSingleFlight } from './singleFlight'
@@ -74,7 +75,87 @@ interface ResolveValues {
   note: string
 }
 
-/** TL: sau `NEEDS_DISCUSSION` chọn tiếp tục / đóng yêu cầu / mở lại yêu cầu; ghi ghi chú vào lịch sử. */
+const noteSchema = (message: string) => z.string().trim().min(5, message).max(1000, message)
+
+type EndValues = { resolution: 'CANCEL_REQUEST' | 'REOPEN_REQUEST'; note: string }
+
+/**
+ * `END_HANDOFF`: TL kết thúc một bàn giao đang chạy (Helper im lặng, đổi kế hoạch...). Đi qua resolve-discussion với
+ * `CANCEL_REQUEST` / `REOPEN_REQUEST`, bắt buộc có lý do; hộp thoại này là bước xác nhận.
+ */
+export function EndHandoffDialog({ work, onClose }: { work: SupportWork; onClose: () => void }) {
+  const t = useT()
+  const toast = useToast()
+  const refresh = useRefreshSupportData(work.groupId)
+  const resolve = useResolveDiscussion(work.id, work.groupId)
+  const once = useSingleFlight()
+  const form = useForm<EndValues>({
+    resolver: zodResolver(
+      z.object({
+        resolution: z.enum([SupportWorkResolution.CANCEL_REQUEST, SupportWorkResolution.REOPEN_REQUEST]),
+        note: noteSchema(t('supportWork.resolve.errNote')),
+      }),
+    ),
+    defaultValues: { resolution: SupportWorkResolution.CANCEL_REQUEST, note: '' },
+  })
+  const onSubmit = form.handleSubmit((values) => {
+    once((release) =>
+      resolve.mutate(
+        { resolution: values.resolution, note: values.note.trim(), version: work.version },
+        {
+          onSuccess: () => {
+            toast.success(t('supportWork.end.done'))
+            onClose()
+          },
+          onError: (error) => {
+            release()
+            if (isApiError(error) && error.status === 409) refresh()
+          },
+        },
+      ),
+    )
+  })
+  return (
+    <Modal
+      open
+      size="md"
+      title={t('supportWork.end.title')}
+      description={t('supportWork.end.description', { helper: work.helper.name, original: work.originalAssignee.name })}
+      onClose={() => !resolve.isPending && onClose()}
+      closeOnBackdrop={false}
+      footer={
+        <>
+          <Button variant="secondary" onClick={onClose} disabled={resolve.isPending}>
+            {t('common.cancel')}
+          </Button>
+          <Button type="submit" form="end-handoff-form" variant="danger" loading={resolve.isPending}>
+            {t('supportWork.end.confirm')}
+          </Button>
+        </>
+      }
+    >
+      <form id="end-handoff-form" noValidate onSubmit={(event) => void onSubmit(event)} className={styles.formStack}>
+        <fieldset className={styles.fieldset}>
+          <legend className={styles.subTitle}>{t('supportWork.resolve.resolution')}</legend>
+          <div className={styles.radioRow}>
+            {[SupportWorkResolution.CANCEL_REQUEST, SupportWorkResolution.REOPEN_REQUEST].map((value) => (
+              <label key={value} className={styles.radio}>
+                <input type="radio" value={value} {...form.register('resolution')} />
+                <span>{t(`supportWork.resolve.${value}` as MessageKey)}</span>
+              </label>
+            ))}
+          </div>
+        </fieldset>
+        <FormField label={t('supportWork.end.reason')} required hint={t('supportWork.resolve.noteHint')} error={form.formState.errors.note?.message}>
+          <Textarea rows={3} {...form.register('note')} />
+        </FormField>
+        {resolve.isError ? <InlineError error={resolve.error} title={t('supportWork.resolve.failed')} /> : null}
+      </form>
+    </Modal>
+  )
+}
+
+/** TL quyết định khi Helper cần trao đổi: tiếp tục / đóng yêu cầu / mở lại yêu cầu; ghi chú vào lịch sử. */
 export function ResolveDiscussion({ work }: { work: SupportWork }) {
   const t = useT()
   const toast = useToast()
@@ -85,12 +166,13 @@ export function ResolveDiscussion({ work }: { work: SupportWork }) {
     resolver: zodResolver(
       z.object({
         resolution: z.enum([SupportWorkResolution.RESUME, SupportWorkResolution.CANCEL_REQUEST, SupportWorkResolution.REOPEN_REQUEST]),
-        note: z.string().trim().min(5, t('supportWork.resolve.errNote')).max(1000, t('supportWork.resolve.errNote')),
+        note: noteSchema(t('supportWork.resolve.errNote')),
       }),
     ),
     defaultValues: { resolution: SupportWorkResolution.RESUME, note: '' },
   })
-  const onSubmit = form.handleSubmit((values) => {
+  const [confirming, setConfirming] = useState<ResolveValues | null>(null)
+  const send = (values: ResolveValues) =>
     once((release) =>
       resolve.mutate(
         { resolution: values.resolution, note: values.note.trim(), version: work.version },
@@ -103,7 +185,8 @@ export function ResolveDiscussion({ work }: { work: SupportWork }) {
         },
       ),
     )
-  })
+  // đóng / đăng lại là kết thúc bàn giao: hỏi lại trước khi gửi
+  const onSubmit = form.handleSubmit((values) => (values.resolution === SupportWorkResolution.RESUME ? send(values) : setConfirming(values)))
 
   if (work.successorHelpRequestId) {
     return (
@@ -140,6 +223,18 @@ export function ResolveDiscussion({ work }: { work: SupportWork }) {
           </Button>
         </div>
       </form>
+      <ConfirmDialog
+        open={!!confirming}
+        tone="danger"
+        title={t('supportWork.end.title')}
+        description={t('supportWork.end.description', { helper: work.helper.name, original: work.originalAssignee.name })}
+        confirmLabel={t('supportWork.end.confirm')}
+        onCancel={() => setConfirming(null)}
+        onConfirm={() => {
+          if (confirming) send(confirming)
+          setConfirming(null)
+        }}
+      />
     </Card>
   )
 }

@@ -168,6 +168,48 @@
       "checks": [
         { "kind": "be", "class": "NotificationTest", "method": "targetsFollowTheScreenTableOfTheContract" },
         { "kind": "fe-tag", "tag": "S2-D13", "min": 1 }
+      ] },
+
+    { "id": "S2-G1", "ref": "§1; §5 L3; §6.3", "title": "Điểm đúng người khi phương án điểm được khóa SAU khi đăng hoặc SAU bàn giao",
+      "checks": [
+        { "kind": "be-tag", "tag": "au01_", "min": 2 },
+        { "kind": "be-tag", "tag": "au02_", "min": 1 }
+      ] },
+    { "id": "S2-G2", "ref": "§6.11", "title": "Ghi chú xử lý riêng của TL không lộ qua kế hoạch/task cho người ngoài cuộc",
+      "checks": [
+        { "kind": "be-tag", "tag": "au04_", "min": 2 }
+      ] },
+    { "id": "S2-G3", "ref": "§5 L2-1, L2-6", "title": "Phạm vi/hạn đổi thì phải xác nhận lại; hạn đã qua phải chốt deadline mới trước khi bàn giao",
+      "checks": [
+        { "kind": "be-tag", "tag": "au03_", "min": 2 },
+        { "kind": "be-tag", "tag": "au08_", "min": 2 },
+        { "kind": "fe-tag", "tag": "R2-1", "min": 3 }
+      ] },
+    { "id": "S2-G4", "ref": "§6.8", "title": "TL kết thúc được bàn giao của Helper im lặng, có lý do và lịch sử",
+      "checks": [
+        { "kind": "be-tag", "tag": "au06_", "min": 2 },
+        { "kind": "fe-tag", "tag": "R2-4", "min": 1 }
+      ] },
+    { "id": "S2-G5", "ref": "§5 L2", "title": "`Không chọn` được lưu ở server; `Đã có người nhận` xem được trên Workspace",
+      "checks": [
+        { "kind": "be-tag", "tag": "au18_", "min": 1 },
+        { "kind": "be-tag", "tag": "be06_", "min": 1 },
+        { "kind": "fe-tag", "tag": "R2-2", "min": 1 },
+        { "kind": "fe-tag", "tag": "R2-3", "min": 1 }
+      ] },
+    { "id": "S2-G6", "ref": "§5 L1; §8.4", "title": "`Đưa lên Workspace` luôn chọn sẵn đúng task, kể cả khi dữ liệu chưa tải xong",
+      "checks": [
+        { "kind": "fe-tag", "tag": "UI-01", "min": 1 },
+        { "kind": "fe-tag", "tag": "UI-02", "min": 1 }
+      ] },
+    { "id": "S2-G7", "ref": "§7 dễ hiểu, responsive", "title": "Lỗi giao diện đợt tester: hộp thoại không báo lỗi sớm; nhãn điểm/nguồn/bản duyệt đúng trạng thái; ô hạn vòng sau rõ ràng; nhãn dài không bị cắt",
+      "checks": [
+        { "kind": "fe-tag", "tag": "UI-04", "min": 1 },
+        { "kind": "fe-tag", "tag": "UI-05", "min": 1 },
+        { "kind": "fe-tag", "tag": "UI-06", "min": 2 },
+        { "kind": "fe-tag", "tag": "UI-09", "min": 1 },
+        { "kind": "fe-tag", "tag": "T-04", "min": 2 },
+        { "kind": "grep", "file": "FE/src/components/StatusChip/StatusChip.module.css", "pattern": "text-overflow", "expect": "absent" }
       ] }
   ]
 }

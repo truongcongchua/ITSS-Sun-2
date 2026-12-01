@@ -49,6 +49,7 @@ function TaskRowView({ groupId, row }: { groupId: string; row: CycleTaskRow }) {
         {row.handedOverTo ? ` · ${t('tasks.card.takeover', { name: row.assignee.name })} (${row.handedOverTo.name})` : ''}
       </p>
       <div className={styles.chipRow}>
+        {row.takeover ? <StatusChip tone="info" size="sm" icon="users" label={t('handoff.badge')} /> : null}
         <StatusChip tone={timeliness.tone} size="sm" label={row.timelinessLabel} />
         <StatusChip tone={chip('task', row.taskStatus).tone} size="sm" label={chip('task', row.taskStatus).label} />
       </div>

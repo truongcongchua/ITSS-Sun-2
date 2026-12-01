@@ -43,6 +43,8 @@ const detail = (overrides: Partial<HelpRequestDetail> = {}): HelpRequestDetail =
     delta: { pointUnits: 100000, percentLabel: '+10,0000' },
   },
   pointExplanation: 'Điểm được chuyển toàn bộ từ quỹ của task; chỉ ghi sau khi TL duyệt kết quả.',
+  offerBlockedReason: null,
+  acceptBlockedReason: null,
   allowedActions: ['OFFER_HELP'],
   version: 2,
   ...overrides,
@@ -161,7 +163,7 @@ describe('S09 — Chi tiết yêu cầu hỗ trợ', () => {
 
   it('[S2-C6][S2-C8] TL chọn Helper: có `Chấp thuận`/`Không chọn`; xác nhận rồi gọi accept-offer (Idempotency-Key + version) và về CHÍNH task, không sang màn thực hiện riêng', async () => {
     const api = setup(GroupRole.LEAD, [
-      ['GET', '/help-requests/hr-1', detail({ allowedActions: ['ACCEPT_OFFER', 'CANCEL'], offers: [offer], myRoleInRequest: 'REQUESTER' })],
+      ['GET', '/help-requests/hr-1', detail({ allowedActions: ['ACCEPT_OFFER', 'DECLINE_OFFER', 'CANCEL'], offers: [offer], myRoleInRequest: 'REQUESTER' })],
       ['POST', '/help-requests/hr-1/accept-offer', detail({ status: 'IN_PROGRESS', allowedActions: ['OPEN_WORK'] })],
     ])
     const user = userEvent.setup()
@@ -182,14 +184,29 @@ describe('S09 — Chi tiết yêu cầu hỗ trợ', () => {
     expect(router.state.location.pathname.endsWith('/work')).toBe(false)
   })
 
-  it('[S2-C6] `Không chọn` chỉ ẩn đề nghị khỏi danh sách đang xem: không gọi API, không ghi nhận gì cho người đề nghị', async () => {
-    const api = setup(GroupRole.LEAD, [['GET', '/help-requests/hr-1', detail({ allowedActions: ['ACCEPT_OFFER', 'CANCEL'], offers: [offer], myRoleInRequest: 'REQUESTER' })]])
+  it('[S2-C6][R2-2] `Không chọn` gọi API decline (không body, không lý do); tải lại thấy "Chưa được chọn lần này", không còn nút', async () => {
+    const open = detail({ allowedActions: ['ACCEPT_OFFER', 'DECLINE_OFFER', 'CANCEL'], offers: [offer], myRoleInRequest: 'REQUESTER' })
+    const state = { current: open }
+    const api = setup(GroupRole.LEAD, [
+      ['GET', '/help-requests/hr-1', () => state.current],
+      [
+        'POST',
+        '/support-offers/off-1/decline',
+        () => {
+          state.current = detail({ allowedActions: ['CANCEL'], offers: [{ ...offer, status: 'NOT_SELECTED' }], myRoleInRequest: 'REQUESTER' })
+          return { ...offer, status: 'NOT_SELECTED' }
+        },
+      ],
+    ])
     const user = userEvent.setup()
     renderApp(`/groups/${GROUP_ID}/help/hr-1`)
     await screen.findByText('Bình')
     await user.click(screen.getByRole('button', { name: 'Không chọn' }))
-    expect(screen.queryByText('Mình rảnh tối nay')).not.toBeInTheDocument()
-    expect(api.calls.filter((call) => call.method !== 'GET')).toHaveLength(0)
+    expect(await screen.findByText('Chưa được chọn lần này')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Không chọn' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Chấp thuận' })).not.toBeInTheDocument()
+    expect(api.writes('POST', '/support-offers/off-1/decline')).toHaveLength(1)
+    expect(api.writes('POST', '/support-offers/off-1/decline')[0].body).toBeUndefined()
   })
 
   it('người nhận sau khi yêu cầu đã có người: thông báo "Yêu cầu đã có người hỗ trợ" và nút quay lại danh sách', async () => {

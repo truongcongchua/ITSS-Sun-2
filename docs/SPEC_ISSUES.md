@@ -70,3 +70,12 @@ Nguồn: `HANARE_SOLUTION2_CORE_REQUIREMENTS.md` (bản dự thảo chờ Produc
 - [S2/BE] `POST /task-rounds/{roundId}/submissions` cho phép Helper (trước đây trả `INVALID_STATE`): bản nộp đi qua đường ghi của `support-works` nên vẫn liên kết contribution/điểm. `TaskViews.supportWorks` bỏ work của yêu cầu `CANCELLED` — trước đó người gốc sau khi TL hoàn trả (`CANCEL_REQUEST`) vẫn bị chặn nộp.
 - [S2/FE] Nút `Cần giúp đỡ` (trước là "Báo khó khăn") có ở My Tasks (S03/S04), chi tiết task (S05) và **mọi** task trong danh sách checkpoint tuần (S06), không còn phải chọn mức nguy cơ trước.
 - [S2/FE] Sau `Chấp thuận` FE về chi tiết task (không sang màn riêng). Nhãn điểm: task nhận làm thay chưa nghiệm thu hiện `Chưa tính điểm — chờ nghiệm thu` ở thẻ task, S05, khung duyệt và S12.
+
+## Đối chiếu lại Solution 2 — 01/12/2026
+
+Các dòng dưới đây thay các quyết định cũ cùng chủ đề.
+
+- [S2] `Không chọn` (L2) nay là quyết định được lưu ở server (`POST /support-offers/{id}/decline`), thay cho "không có API / chỉ ẩn ở FE". Member bỏ qua yêu cầu vẫn không bị ghi gì.
+- [S2] `Cần giúp đỡ` không còn bị khóa bởi báo cáo checkpoint/cutoff (§4, §8.1 của tài liệu Solution 2); thay một phần quy tắc [Workflow/LS] và [Workflow/QH].
+- [S2] TL được kết thúc bàn giao khi Helper không phản hồi (§6.8), bắt buộc ghi lý do; **không** áp dụng cho trường hợp người gốc mất liên lạc (PO-02 vẫn chờ chốt).
+- [S2 · CHỜ PO] Nhắc checkpoint: tài liệu Solution 2 §7 ghi "trước 6 giờ"; spec v1.2 (C06, "yêu cầu trực tiếp của chủ sản phẩm") và code là 7 giờ. **Chưa đổi.**

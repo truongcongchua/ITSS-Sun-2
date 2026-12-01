@@ -95,6 +95,12 @@ public class HelpController {
 		return offers.withdraw(offerId, user);
 	}
 
+	/** "Không chọn" (L2): TL trả lời lịch sự một đề nghị đang chờ; yêu cầu vẫn mở. */
+	@PostMapping("/support-offers/{offerId}/decline")
+	public SupportOfferDto decline(@PathVariable UUID offerId, CurrentUser user) {
+		return offers.decline(offerId, user);
+	}
+
 	@PostMapping("/support-offers/{offerId}/reconfirm")
 	public SupportOfferDto reconfirm(@PathVariable UUID offerId, CurrentUser user,
 			@Valid @RequestBody ReconfirmOfferRequest body) {

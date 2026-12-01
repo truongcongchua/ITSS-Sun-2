@@ -131,7 +131,17 @@ function PointTasks() {
               <MetaList
                 items={[
                   { label: t('fields.difficulty'), value: t(`status.difficulty.${row.difficulty}`) },
-                  { label: t('myPoints.tasks.source'), value: t(row.source === PointTaskSource.OWN ? 'myPoints.tasks.OWN' : 'myPoints.tasks.TAKEN_OVER') },
+                  {
+                    label: t('myPoints.tasks.source'),
+                    // UI-05: `source=OWN` chỉ nói quỹ gốc là của bạn; task đã chuyển đi thì không phải "Tự làm"
+                    value: t(
+                      row.status === PointTaskStatus.TRANSFERRED_OUT
+                        ? 'myPoints.tasks.TRANSFERRED'
+                        : row.source === PointTaskSource.OWN
+                          ? 'myPoints.tasks.OWN'
+                          : 'myPoints.tasks.TAKEN_OVER',
+                    ),
+                  },
                   { label: t('myPoints.tasks.original'), value: row.originalAssignee.name },
                   { label: t('myPoints.tasks.recipient'), value: row.currentRecipient.name },
                   row.cycle ? { label: t('myPoints.tasks.cycle'), value: row.cycle.label } : null,
@@ -141,11 +151,15 @@ function PointTasks() {
               <CardChips>
                 <StatusChip size="sm" {...chip('pointTask', row.status)} />
                 {row.heldForRequest ? <StatusChip size="sm" tone="pending" label={t('myPoints.tasks.held')} /> : null}
-                {row.source === PointTaskSource.TAKEN_OVER && row.status !== PointTaskStatus.AWARDED ? (
+                {row.source === PointTaskSource.TAKEN_OVER && !row.recorded ? (
                   <StatusChip size="sm" tone="pending" label={t('myPoints.tasks.pendingNoPoints')} />
                 ) : null}
               </CardChips>
-              {row.transferredTo ? <p className={styles.muted}>{t('myPoints.tasks.transferredTo', { name: row.transferredTo.name })}</p> : null}
+              {row.transferredTo ? (
+                <p className={styles.muted}>
+                  {t(row.recorded ? 'myPoints.tasks.transferredRecorded' : 'myPoints.tasks.transferredPending', { name: row.transferredTo.name })}
+                </p>
+              ) : null}
               {row.helpRequestId && row.workId ? (
                 <CardActions>
                   <ButtonLink variant="secondary" to={paths.task(groupId, row.taskId)}>
