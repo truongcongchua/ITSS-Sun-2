@@ -79,6 +79,31 @@
   gap: var(--space-4);
 }
 
+.submissionContext {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+  padding: var(--space-3);
+  border-left: 3px solid var(--color-primary);
+  border-radius: var(--radius-input);
+  background: var(--color-surface-muted);
+}
+
+.submissionTaskTitle {
+  font-size: var(--font-size-base);
+  overflow-wrap: anywhere;
+}
+
+.submissionNotice {
+  margin: 0;
+  padding: var(--space-3);
+  border-radius: var(--radius-input);
+  background: var(--color-primary-soft);
+  color: var(--color-primary-text);
+  font-size: var(--font-size-caption);
+}
+
 .formFields {
   display: flex;
   flex-direction: column;

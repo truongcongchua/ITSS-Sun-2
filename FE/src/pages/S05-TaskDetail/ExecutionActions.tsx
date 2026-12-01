@@ -2,7 +2,7 @@ import { useState, type ReactNode } from 'react'
 import { useStartTask } from '@/api/tasks'
 import { TaskAction, type SubmitResultResponse, type TaskDetail } from '@/api/types'
 import { paths } from '@/app/routes'
-import { Button, ButtonLink, Card, ConfirmDialog, Icon, InlineError, Modal, useToast } from '@/components'
+import { Button, ButtonLink, Card, ConfirmDialog, Icon, InlineError, Modal, StatusChip, useStatusChip, useToast } from '@/components'
 import { useT, type MessageKey } from '@/i18n'
 import { useGroup } from '@/app/group/groupContext'
 import { cheerIndex } from './evidence'
@@ -15,6 +15,7 @@ const CHEER_COUNT = 4
 /** Lời động viên ngắn sau khi nộp (B14/B16): chỉ ghi nhận nỗ lực, KHÔNG nói "hoàn thành"/"đã cộng điểm" (spec 7.2). */
 function SubmittedDialog({ task, response, onClose }: { task: TaskDetail; response: SubmitResultResponse; onClose: () => void }) {
   const t = useT()
+  const chip = useStatusChip()
   const { submission } = response
   const cheer = cheerIndex(task.id, submission.submissionNo, CHEER_COUNT)
   return (
@@ -30,6 +31,8 @@ function SubmittedDialog({ task, response, onClose }: { task: TaskDetail; respon
           <Icon name="award" size={32} />
         </span>
         <p className={styles.cheerText}>{t(`taskDetail.exec.cheer.${cheer}` as MessageKey)}</p>
+        <StatusChip {...chip('task', response.task.taskStatus)} />
+        <p className={styles.muted}>{t('taskDetail.exec.submittedStatusExplain')}</p>
         <p className={styles.muted}>{submission.isOnTime ? t('taskDetail.exec.submittedOnTime') : t('taskDetail.exec.submittedLate')}</p>
         {response.task.points ? <p className={styles.muted}>{t('taskDetail.exec.submittedPoints')}</p> : null}
       </div>

@@ -6,6 +6,7 @@ import { useSubmitResult, taskKeys } from '@/api/tasks'
 import { ErrorCode, type SubmitResultResponse, type TaskDetail } from '@/api/types'
 import { Button, FormField, Icon, InlineError, Input, Modal, Textarea } from '@/components'
 import { useT } from '@/i18n'
+import { useFormatters } from '@/lib/timeZoneContext'
 import { buildEvidenceSchema, MAX_EVIDENCE, toEvidenceItems, type EvidenceValues } from './evidence'
 import styles from './TaskDetail.module.css'
 
@@ -22,6 +23,7 @@ export function SubmitResultDialog({
   onSubmitted: (response: SubmitResultResponse) => void
 }) {
   const t = useT()
+  const f = useFormatters()
   const queryClient = useQueryClient()
   const submit = useSubmitResult(groupId, task.id)
   const form = useForm<EvidenceValues>({
@@ -80,6 +82,31 @@ export function SubmitResultDialog({
       }
     >
       <form id="submit-result-form" noValidate onSubmit={(event) => void onSubmit(event)} className={styles.formStack} data-dirty={dirty}>
+        <section className={styles.submissionContext} aria-label={t('taskDetail.exec.submitTaskContext')}>
+          <div className={styles.blockHead}>
+            <h3 className={styles.submissionTaskTitle}>{task.title}</h3>
+            <span className={styles.muted}>{task.currentRound.cycle.label}</span>
+          </div>
+          <p className={styles.muted}>
+            <strong>{t('taskDetail.deadlineCurrent')}:</strong>{' '}
+            {task.deadline ? <time dateTime={task.deadline}>{f.dateTime(task.deadline)}</time> : t('taskDetail.notDescribed')}
+          </p>
+          <div>
+            <h4 className={styles.subTitle}>{t('taskDetail.scope')}</h4>
+            <p className={styles.prewrap}>{task.description || t('taskDetail.notDescribed')}</p>
+          </div>
+          <div>
+            <h4 className={styles.subTitle}>{t('taskDetail.output')}</h4>
+            <p className={styles.prewrap}>{task.expectedOutput || t('taskDetail.notDescribed')}</p>
+          </div>
+        </section>
+
+        <p className={styles.submissionNotice}>{t('taskDetail.exec.submitStateNotice')}</p>
+
+        <FormField label={t('taskDetail.exec.resultNote')} hint={t('taskDetail.exec.resultNoteHint')} error={errors.resultNote?.message}>
+          <Textarea rows={3} maxLength={2000} placeholder={t('taskDetail.exec.resultNotePlaceholder')} {...form.register('resultNote')} />
+        </FormField>
+
         <fieldset className={styles.fieldset}>
           <legend className={styles.blockTitle}>{t('taskDetail.exec.evidenceTitle')}</legend>
           {fields.map((field, index) => (
@@ -116,9 +143,6 @@ export function SubmitResultDialog({
           )}
         </fieldset>
 
-        <FormField label={t('taskDetail.exec.resultNote')} error={errors.resultNote?.message}>
-          <Textarea rows={3} {...form.register('resultNote')} />
-        </FormField>
         <p className={styles.muted}>{t('taskDetail.exec.submitLateNotice')}</p>
         {submit.isError ? <InlineError error={submit.error} title={t('taskDetail.exec.submitFailed')} /> : null}
       </form>

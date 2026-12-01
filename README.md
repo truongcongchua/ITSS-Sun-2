@@ -5,14 +5,14 @@ Công cụ làm bài tập nhóm: kế hoạch có TL duyệt, checkpoint theo l
 
 | Thư mục | Nội dung |
 |---|---|
-| `BE/` | Spring Boot 4.1 · Java 21 · JdbcClient · Flyway · PostgreSQL · JWT. 84 endpoint, 36+ bảng |
+| `BE/` | Spring Boot 4.1 · Java 25 · JdbcClient · Flyway · PostgreSQL · JWT. 84 endpoint, 36+ bảng |
 | `FE/` | React 19 · TypeScript · Vite · TanStack Query. 14 màn hình S00–S13, mobile-first |
 | `docs/` | `API_CONTRACT.md` + `api-types.ts` (hợp đồng API), `DB_SCHEMA.md`, `BE_FOUNDATION.md`, `FE_FOUNDATION.md`, `RESEARCH.md`, `SPEC_ISSUES.md` (điểm spec mơ hồ đã quyết) |
 | `.claude/skills/` | Skill cài cho dự án (nguồn ghi trong `SOURCES.md`) |
 
 ## Chạy thử nhanh (không cần Docker)
 
-Cần JDK 21+ và Node 20+. Chạy `run-demo.cmd` (Windows): mở BE ở cửa sổ riêng (PostgreSQL nhúng, nạp dữ liệu mẫu, lần đầu mất 1–2 phút) rồi mở FE tại <http://localhost:5173>.
+Cần JDK 25+ và Node 20+. Chạy `run-demo.cmd` (Windows): mở BE ở cửa sổ riêng (PostgreSQL nhúng, nạp dữ liệu mẫu, lần đầu mất 1–2 phút) rồi mở FE tại <http://localhost:5173>.
 
 Tài khoản demo: lấy ở <http://localhost:8080/api/v1/demo/accounts>, mật khẩu chung `Demo@1234`. Nhóm mẫu gồm 5 người, lịch chốt thứ Sáu 22:00 (Asia/Ho_Chi_Minh). Đồng hồ demo chỉnh được bằng `POST /api/v1/demo/clock` để thử nhắc/chốt kỳ. Tắt BE bằng Ctrl+C.
 

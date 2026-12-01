@@ -1,5 +1,6 @@
 package app.hanare.task;
 
+import app.hanare.common.DbTime;
 import app.hanare.task.Scope.CycleRow;
 import app.hanare.task.TaskReader.Ctx;
 import app.hanare.task.TaskReader.Eval;
@@ -69,8 +70,12 @@ public class CycleData {
 			List<Object[]> snaps = new ArrayList<>();
 			jdbc.sql("""
 					SELECT id, round_id, task_id, assignee_id, title_snapshot, deadline_snapshot, difficulty_snapshot
-					  FROM checkpoint_task_snapshots WHERE cycle_id = :c AND frozen_at IS NOT NULL ORDER BY deadline_snapshot, id
-					""").param("c", cy.id()).query((rs, i) -> {
+					  FROM checkpoint_task_snapshots
+					 WHERE cycle_id = :c AND frozen_at IS NOT NULL
+					   AND deadline_snapshot > :start AND deadline_snapshot <= :close
+					 ORDER BY deadline_snapshot, id
+					""").param("c", cy.id()).param("start", DbTime.toDb(cy.periodStartAt()))
+					.param("close", DbTime.toDb(cy.closesAt())).query((rs, i) -> {
 				snaps.add(new Object[] { J.uuid(rs, "id"), J.uuid(rs, "round_id"), J.uuid(rs, "task_id"),
 						J.uuid(rs, "assignee_id"), rs.getString("title_snapshot"), J.inst(rs, "deadline_snapshot"),
 						rs.getString("difficulty_snapshot") });
@@ -85,8 +90,11 @@ public class CycleData {
 		}
 		List<UUID> ids = jdbc.sql("""
 				SELECT r.id FROM task_review_rounds r JOIN task_plan_revisions p ON p.id = r.effective_plan_id
-				 WHERE r.project_id = :p AND r.cycle_id = :c ORDER BY p.deadline, r.id
-				""").param("p", s.projectId()).param("c", cy.id()).query(UUID.class).list();
+				 WHERE r.project_id = :p AND r.cycle_id = :c
+				   AND p.deadline > :start AND p.deadline <= :close
+				 ORDER BY p.deadline, r.id
+				""").param("p", s.projectId()).param("c", cy.id()).param("start", DbTime.toDb(cy.periodStartAt()))
+				.param("close", DbTime.toDb(cy.closesAt())).query(UUID.class).list();
 		Map<UUID, Ctx> ctx = reader.loadAll(ids);
 		for (UUID id : ids) {
 			Ctx c = ctx.get(id);
