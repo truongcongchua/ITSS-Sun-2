@@ -37,8 +37,13 @@ public class TaskReader {
 	public record Rev(UUID id, UUID submissionId, String decision, UUID reviewerId, String issue, Instant reviewedAt) {
 	}
 
+	/** Bàn giao còn hiệu lực của task: người được hỗ trợ, Helper và người duyệt đã ghi trên yêu cầu. */
+	public record Handoff(UUID beneficiaryId, UUID helperId, UUID approverId) {
+	}
+
 	/** Toàn cảnh một vòng xử lý. */
-	public record Ctx(Round round, Plan effective, Plan open, Sub sub, Rev rev, UUID originalAssignee, Instant originalDeadline) {
+	public record Ctx(Round round, Plan effective, Plan open, Sub sub, Rev rev, UUID originalAssignee, Instant originalDeadline,
+			Handoff handoff) {
 
 		public Plan display() {
 			return effective != null ? effective : open;
@@ -115,7 +120,7 @@ public class TaskReader {
 		Plan p=plan(refs[0]).orElseThrow(); Sub sub=refs[1]==null?null:submission(refs[1]).orElseThrow(); Round r=c.round();
 		Round frozen=new Round(r.id(),r.taskId(),r.projectId(),r.roundNo(),cycleId,r.previousRoundId(),r.reason(),r.state(),p.id(),
 				r.acceptedSubmissionId(),r.completedAt(),r.acceptedAt(),r.startedAt(),r.workStartedAt(),r.closedAt(),r.taskVersion(),r.taskCreatedBy(),r.taskCreatedAt(),r.independentApproverId());
-		return new Ctx(frozen,p,null,sub,sub==null?null:reviewOf(sub.id()).orElse(null),c.originalAssignee(),c.originalDeadline());
+		return new Ctx(frozen,p,null,sub,sub==null?null:reviewOf(sub.id()).orElse(null),c.originalAssignee(),c.originalDeadline(),c.handoff());
 	}
 
 	public Map<UUID, Ctx> loadAll(Collection<UUID> roundIds) {
@@ -201,10 +206,21 @@ public class TaskReader {
 			origDeadline.put(J.uuid(rs, "task_id"), J.inst(rs, "deadline"));
 			return 0;
 		}).list();
+		Map<UUID, Handoff> handoffs = new HashMap<>();
+		jdbc.sql("""
+				SELECT h.task_id, h.beneficiary_id, w.helper_id, w.result_approver_id
+				  FROM help_requests h JOIN support_works w ON w.help_request_id = h.id
+				  JOIN project_members m ON m.project_id = h.project_id AND m.user_id = w.result_approver_id AND m.left_at IS NULL
+				 WHERE h.task_id IN (:ids) AND h.status <> 'CANCELLED'
+				""").param("ids", taskIds).query((rs, i) -> {
+			handoffs.put(J.uuid(rs, "task_id"), new Handoff(J.uuid(rs, "beneficiary_id"), J.uuid(rs, "helper_id"),
+					J.uuid(rs, "result_approver_id")));
+			return 0;
+		}).list();
 		for (Round r : rounds.values()) {
 			Sub s = subs.get(r.id());
 			out.put(r.id(), new Ctx(r, effective.get(r.id()), open.get(r.id()), s, s == null ? null : revs.get(s.id()),
-					origAssignee.get(r.taskId()), origDeadline.get(r.taskId())));
+					origAssignee.get(r.taskId()), origDeadline.get(r.taskId()), handoffs.get(r.taskId())));
 		}
 		return out;
 	}

@@ -27,6 +27,7 @@ export interface DialogBehaviorOptions {
  */
 export function useDialogBehavior({ open, onClose, containerRef, initialFocusRef, closeOnEscape = true }: DialogBehaviorOptions) {
   const onCloseRef = useRef(onClose)
+  const openerRef = useRef<HTMLElement | null>(null)
   useEffect(() => {
     onCloseRef.current = onClose
   })
@@ -38,12 +39,16 @@ export function useDialogBehavior({ open, onClose, containerRef, initialFocusRef
 
     const id = Symbol('dialog')
     stack.push(id)
-    const previouslyFocused = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    // Effect có thể chạy lại khi hộp vẫn đang mở (StrictMode): giữ nguyên phần tử đã mở hộp và focus hiện tại.
+    const focusInside = container.contains(document.activeElement)
+    if (!focusInside) openerRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
     if (scrollLocks++ === 0) document.body.classList.add('scroll-locked')
 
-    const preferred = focusables(container).find((el) => !el.hasAttribute('data-dialog-close'))
-    const initial = initialFocusRef?.current ?? preferred ?? container
-    initial.focus({ preventScroll: true })
+    if (!focusInside) {
+      const preferred = focusables(container).find((el) => !el.hasAttribute('data-dialog-close'))
+      const initial = initialFocusRef?.current ?? preferred ?? container
+      initial.focus({ preventScroll: true })
+    }
 
     function onKeyDown(event: KeyboardEvent) {
       if (stack[stack.length - 1] !== id || !container) return
@@ -81,8 +86,11 @@ export function useDialogBehavior({ open, onClose, containerRef, initialFocusRef
       const index = stack.indexOf(id)
       if (index >= 0) stack.splice(index, 1)
       if (--scrollLocks === 0) document.body.classList.remove('scroll-locked')
-      if (previouslyFocused && document.contains(previouslyFocused)) {
-        previouslyFocused.focus({ preventScroll: true })
+      // UI-04: hộp còn trên trang nghĩa là chưa đóng thật — kéo focus ra ngoài sẽ làm ô đang chọn bị blur (form báo lỗi sớm)
+      if (container.isConnected) return
+      const opener = openerRef.current
+      if (opener && document.contains(opener)) {
+        opener.focus({ preventScroll: true })
       } else {
         document.getElementById('main-content')?.focus({ preventScroll: true })
       }

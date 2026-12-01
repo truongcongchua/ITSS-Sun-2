@@ -100,7 +100,6 @@ public class ReportService {
         List<Map<String,Object>> items=new ArrayList<>(); List<UUID> missing=new ArrayList<>();
         for(Row row:rows.values()) {
             Ctx c=row.ctx(); Stored it=stored.get(row.roundId());
-            boolean submittedReport=cur!=null&&"SUBMITTED".equals(cur.status());
             Sub chosen=it!=null?(it.submissionId()==null?null:reader.submission(it.submissionId()).orElse(null)):c.sub();
             UUID knownPlan=it==null?c.round().effectivePlanId():it.planId()!=null?it.planId():chosen==null?null:chosen.planRevisionId();
             TaskReader.Plan p=knownPlan==null?c.effective():reader.plan(knownPlan).orElseThrow();
@@ -114,7 +113,7 @@ public class ReportService {
                     "currentSubmissionId",c.sub()==null?null:c.sub().id(),"supportWorkId",work,"draftEvidence",pending,"draftResultNote",it==null?null:it.resultNote(),
                     "declaredResult",!pending.isEmpty()?"RESULT_SUBMITTED":it!=null?it.declared():chosen==null?"RESULT_MISSING":"RESULT_SUBMITTED",
                     "prefilled",it==null,"riskLevel",it==null?"ON_TRACK":it.riskLevel(),"note",it==null?null:it.note(),"expectedCompletionAt",it==null?null:it.expectedAt(),
-                    "canReportDifficulty",!me.equals(s.leaderId())&&!submittedReport&&TaskWritePolicy.canExecute(s,c,TaskWritePolicy.reported(jdbc,row.roundId()))));
+                    "canReportDifficulty",!me.equals(s.leaderId())&&me.equals(c.executor())&&TaskWritePolicy.canAskForHelp(c)));
         }
         boolean editable=revision==null&&!closed&&!s.now().isBefore(cy.opensAt());
         Map<String,Object> lock=editable?null:J.o("code",s.now().isBefore(cy.opensAt())?"REPORT_WINDOW_NOT_OPEN":"CYCLE_CLOSED","message",s.now().isBefore(cy.opensAt())?"Chưa mở cửa sổ báo cáo.":"Báo cáo chỉ đọc.");

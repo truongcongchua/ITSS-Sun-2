@@ -4,6 +4,7 @@ import app.hanare.common.ApiError;
 import app.hanare.common.ApiException;
 import app.hanare.common.DbTime;
 import app.hanare.common.ErrorCode;
+import app.hanare.help.HelpDtos;
 import app.hanare.help.SupportWorkService;
 import app.hanare.security.CurrentUser;
 import app.hanare.security.GroupAccess;
@@ -61,10 +62,15 @@ public class ResultService {
 	private final Ops ops;
 	private final ObjectProvider<TaskAcceptedHook> hooks;
 	private final ObjectProvider<SupportWorkService> supportWorks;
+	private final app.hanare.help.HelpViews helpViews;
+	private final app.hanare.help.HelpNotices helpNotices;
 
 	public ResultService(JdbcClient jdbc, GroupAccess access, Scope.Factory scopes, TaskReader reader, TaskViews views,
 			CycleData data, CycleLifecycle lifecycle, Ops ops, ObjectProvider<TaskAcceptedHook> hooks,
-			ObjectProvider<SupportWorkService> supportWorks, SubmissionWriter writer, WorkflowRequests requests) {
+			ObjectProvider<SupportWorkService> supportWorks, SubmissionWriter writer, WorkflowRequests requests,
+			app.hanare.help.HelpViews helpViews, app.hanare.help.HelpNotices helpNotices) {
+		this.helpViews = helpViews;
+		this.helpNotices = helpNotices;
 		this.writer = writer;
 		this.requests = requests;
 		this.supportWorks = supportWorks;
@@ -96,9 +102,27 @@ public class ResultService {
 		String operation = "submit:" + roundId;
 		Map<String, Object> replay = requests.replay(user.id(), operation, key, r);
 		if (replay != null) return replay;
-		if (views.extras(List.of(initial)).supportWorks().containsKey(initial.round().taskId()))
-			throw ApiException.invalidState("Task đã bàn giao: nộp tại Công việc hỗ trợ hoặc checkpoint để đồng bộ đóng góp.");
-		Sub sub = writer.write(roundId, user, r, false);
+		UUID work = views.extras(List.of(initial)).supportWorks().get(initial.round().taskId());
+		Sub sub;
+		if (work != null) {
+			// Task đã bàn giao (Solution 2): Helper nộp bằng đúng popup này; đi qua đường ghi hỗ trợ để liên kết đóng góp.
+			if (!user.id().equals(initial.executor())) throw ApiException.of(ErrorCode.NOT_ASSIGNEE, null);
+			// như đường ghi thường: không âm thầm ghi vào vòng khác với vòng người dùng đang mở
+			if (!roundId.equals(reader.currentRoundOf(initial.round().taskId()).orElse(null)))
+				throw ApiException.invalidState("Vòng cũ chỉ được xem.");
+			if (initial.effective() == null || !initial.effective().id().equals(r.planRevisionId()))
+				throw ApiException.of(HttpStatus.CONFLICT, "PLAN_CHANGED", "Kế hoạch đã đổi, hãy tải lại.");
+			String note = r.resultNote() == null || r.resultNote().isBlank() ? "Kết quả gửi qua nộp kết quả của task." : r.resultNote().strip();
+			if (note.length() < 10) note = note + " (nộp qua task)";
+			if (note.length() > 1000) throw ApiException.validation("resultNote", "Tối đa 1000 ký tự khi nhận làm thay.");
+			List<HelpDtos.EvidenceInput> evidence = r.evidence() == null ? List.of() : r.evidence().stream()
+					.map(e -> e == null ? null : new HelpDtos.EvidenceInput(e.type(), e.url(), e.label())).toList();
+			supportWorks.getObject().submitViaTask(work, user, key, new HelpDtos.SubmitSupportResultRequest(note, evidence, null));
+			sub = reader.require(roundId).sub();
+		}
+		else {
+			sub = writer.write(roundId, user, r, false);
+		}
 		Scope scope = scopes.of(projectId);
 		Ctx fresh = reader.require(roundId);
 		Map<String, Object> response = J.o("submission", views.submission(scope, sub, fresh.round().taskId(), null, true),
@@ -107,12 +131,53 @@ public class ResultService {
 		return response;
 	}
 
+	/** localhost, *.localhost, loopback/private/link-local (IPv4, IPv6, dạng số viết khác): không dùng làm minh chứng. */
+	static boolean isInternalHost(String host) {
+		String h = host.toLowerCase(java.util.Locale.ROOT);
+		if (h.startsWith("[") && h.endsWith("]")) {
+			h = h.substring(1, h.length() - 1);
+		}
+		while (h.endsWith(".")) {
+			h = h.substring(0, h.length() - 1);
+		}
+		if (h.isEmpty() || h.equals("localhost") || h.endsWith(".localhost")) {
+			return true;
+		}
+		if (h.contains(":")) {
+			return isInternalAddress(h);
+		}
+		// nhãn cuối là số (thập phân/hex/viết gọn): chỉ chấp nhận IPv4 đủ 4 phần, không số 0 đứng đầu
+		if (h.substring(h.lastIndexOf('.') + 1).matches("\\d+|0x[0-9a-f]*")) {
+			if (!h.matches("^((25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)\\.){3}(25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)$")) {
+				return true;
+			}
+			return h.startsWith("0.") || isInternalAddress(h);
+		}
+		return false;
+	}
+
+	/** {@code literal} là địa chỉ IP viết sẵn nên {@code getByName} không tra DNS. */
+	private static boolean isInternalAddress(String literal) {
+		try {
+			java.net.InetAddress a = java.net.InetAddress.getByName(literal);
+			byte[] b = a.getAddress();
+			boolean uniqueLocal = b.length == 16 && (b[0] & 0xfe) == 0xfc;
+			boolean embeddedV4 = b.length == 16 && java.util.Arrays.equals(b, 0, 12, new byte[12], 0, 12);
+			return a.isAnyLocalAddress() || a.isLoopbackAddress() || a.isLinkLocalAddress() || a.isSiteLocalAddress() || uniqueLocal
+					|| embeddedV4;
+		}
+		catch (java.net.UnknownHostException ex) {
+			return true;
+		}
+	}
+
 	public static List<EvidenceInput> validateEvidence(SubmitResultRequest r) {
 		List<EvidenceInput> ev = r.evidence();
 		if (ev == null || ev.isEmpty()) {
 			throw ApiException.of(HttpStatus.UNPROCESSABLE_ENTITY, "EVIDENCE_REQUIRED", "Cần ít nhất một liên kết minh chứng.");
 		}
 		J.Check ck = J.check().require(ev.size() <= 5, "evidence", "Tối đa 5 minh chứng");
+		java.util.Set<String> seen = new java.util.HashSet<>();
 		for (int i = 0; i < ev.size(); i++) {
 			EvidenceInput e = ev.get(i);
 			String f = "evidence[" + i + "].url";
@@ -127,13 +192,22 @@ public class ResultService {
 			boolean ok = u.length() <= 2048 && u.startsWith("https://");
 			if (ok) {
 				try {
-					ok = new URI(u).getHost() != null;
+					URI uri = new URI(u);
+					ok = uri.getHost() != null;
+					// T-09: không nhận credential trong URL và host nội bộ/loopback (TL không mở được làm minh chứng)
+					if (ok && (uri.getUserInfo() != null || isInternalHost(uri.getHost()))) {
+						ck.add(f, "Liên kết không được chứa tài khoản/mật khẩu và phải là địa chỉ công khai");
+						continue;
+					}
 				}
 				catch (Exception ex) {
 					ok = false;
 				}
 			}
 			ck.require(ok, f, "Phải là liên kết https hợp lệ (tối đa 2048 ký tự)");
+			if (ok && !seen.add(u.toLowerCase(java.util.Locale.ROOT))) {
+				ck.add(f, "Liên kết bị trùng với một minh chứng khác");
+			}
 			if (e.label() != null && e.label().length() > 200) {
 				ck.add("evidence[" + i + "].label", "Tối đa 200 ký tự");
 			}
@@ -206,7 +280,8 @@ public class ResultService {
 				c.sub() != null && c.sub().id().equals(submissionId)),
 				"task", views.summary(s, c, v, t.x()), "cycle", s.cycleRef(cy), "cutoffAt", cy.closesAt(),
 				"canReview", reason == null, "cannotReviewReason", reason, "authorizedReviewer", s.user(authorized),
-				"alreadyReviewed", rev != null, "awardPreview", awardPreview(s, c, t.pt(), rev), "supportWork", null);
+				"alreadyReviewed", rev != null, "awardPreview", awardPreview(s, c, t.pt(), rev), "supportWork",
+				helpViews.summaryForSubmission(submissionId, v.id()));
 		return m;
 	}
 
@@ -369,7 +444,8 @@ public class ResultService {
 		}
 		return J.o("review", views.reviewDto(s, rev),
 				"submission", views.submission(s, t.sub(), c.round().taskId(), rev, c.sub() != null && c.sub().id().equals(t.sub().id())),
-				"task", views.summary(s, c, v, t.x()), "award", award, "supportWork", null);
+				"task", views.summary(s, c, v, t.x()), "award", award, "supportWork",
+				helpViews.summaryForSubmission(rev.submissionId(), v.id()));
 	}
 
 	// ------------------------------------------------------------------ chuyển kỳ
@@ -476,6 +552,12 @@ public class ResultService {
 				.param("u", user.id()).param("why", r.decisionReason() != null && !r.decisionReason().isBlank() ? r.decisionReason().strip()
 						: "Chuyển sang " + s.cycleLabel(target) + " theo quyết định của TL")
 				.param("item",r.sourceReportItemId()).param("at", DbTime.toDb(now)).update();
+		// Yêu cầu đã có Helper: hiển thị hạn hiện hành (hạn đã đồng ý vẫn giữ ở support_works.deadline_snapshot).
+		jdbc.sql("""
+				UPDATE help_requests SET deadline=:dl, round_id=:round, updated_at=:at, version=version+1
+				 WHERE task_id=:t AND status IN ('MATCHED','IN_PROGRESS','SUBMITTED')
+				""").param("dl", DbTime.toDb(r.deadline())).param("round", targetRound).param("at", DbTime.toDb(now))
+				.param("t", c.round().taskId()).update();
 		// An unaccepted offer acknowledged the old scope/deadline. Refresh the open request and
 		// require every pending helper to acknowledge the new commitment before handoff.
 		List<UUID> openRequests = jdbc.sql("SELECT id FROM help_requests WHERE task_id=:t AND status='OPEN'")
@@ -486,8 +568,7 @@ public class ResultService {
 					 WHERE id=:h
 					""").param("dl", DbTime.toDb(r.deadline())).param("round", targetRound)
 					.param("at", DbTime.toDb(now)).param("h", requestId).update();
-			jdbc.sql("UPDATE support_offers SET needs_reconfirmation=true WHERE help_request_id=:h AND status='PENDING'")
-					.param("h", requestId).update();
+			helpNotices.requireReconfirmation(requestId);
 		}
 		ops.bumpTask(c.round().taskId());
 		ops.history(projectId, user.id(), c.round().taskId(), "CARRIED_OVER", c.round().roundNo() + 1,

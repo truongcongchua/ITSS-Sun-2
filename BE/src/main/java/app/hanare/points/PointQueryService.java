@@ -175,11 +175,11 @@ public class PointQueryService {
 			rows.add(new PointTaskRow(b.taskId(), f.title(), b.difficulty(), PointAmount.of(b.units()),
 					lookups.user(b.originId()), lookups.user(b.recipientId()), src, lookups.cycle(f.cycleId()), f.deadline(), st,
 					TaskReader.pointStatusLabel(st), transferredOut ? lookups.user(b.recipientId()) : null, b.held(),
-					b.helpRequestId(), b.workId()));
+					b.helpRequestId(), b.workId(), b.awarded()));
 		}
 		rows.sort(Comparator.comparing(PointTaskRow::deadline, Comparator.nullsLast(Comparator.naturalOrder()))
 				.thenComparing(PointTaskRow::title));
-		int from = Math.min(ps[0] * ps[1], rows.size());
+		int from = (int) Math.min((long) ps[0] * ps[1], rows.size());
 		int to = Math.min(from + ps[1], rows.size());
 		return PageOf.of(rows.subList(from, to), ps[0], ps[1], rows.size());
 	}
@@ -201,11 +201,11 @@ public class PointQueryService {
 			         running, settlement_id, id ledger_id, CAST(NULL AS uuid) other_user, recipient_id
 			    FROM me_ledger
 			  UNION ALL
-			  SELECT a.id, 'ASSIGNMENT', 'ASSIGNMENT_OUT', a.created_at, a.budget_id, NULL, NULL, NULL, NULL, a.recipient_id, pa.recipient_id
+			  SELECT a.id, 'ASSIGNMENT', 'ASSIGNMENT_OUT', a.agreed_at, a.budget_id, NULL, NULL, NULL, NULL, a.recipient_id, pa.recipient_id
 			    FROM task_point_assignments a JOIN task_point_assignments pa ON pa.id = a.previous_assignment_id
 			   WHERE a.project_id = :p AND pa.recipient_id = :u AND a.recipient_id <> :u
 			  UNION ALL
-			  SELECT a.id, 'ASSIGNMENT', 'ASSIGNMENT_IN', a.created_at, a.budget_id, NULL, NULL, NULL, NULL, pa.recipient_id, a.recipient_id
+			  SELECT a.id, 'ASSIGNMENT', 'ASSIGNMENT_IN', a.agreed_at, a.budget_id, NULL, NULL, NULL, NULL, pa.recipient_id, a.recipient_id
 			    FROM task_point_assignments a JOIN task_point_assignments pa ON pa.id = a.previous_assignment_id
 			   WHERE a.project_id = :p AND a.recipient_id = :u AND pa.recipient_id <> :u
 			  UNION ALL

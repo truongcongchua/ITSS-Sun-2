@@ -44,7 +44,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class HelpRequestService {
 
-	private static final Set<String> TABS = Set.of("OPEN", "MY_OFFERS", "MY_WORK", "COMPLETED");
+	private static final Set<String> TABS = Set.of("OPEN", "ASSIGNED", "MY_OFFERS", "MY_WORK", "COMPLETED");
 	private static final Set<String> DIFFICULTIES = Set.of("EASY", "MEDIUM", "HARD");
 
 	private final JdbcClient jdbc;
@@ -97,7 +97,10 @@ public class HelpRequestService {
 			}
 			throw Err.conflict("HELP_REQUEST_ALREADY_OPEN", "Task này đã có yêu cầu hỗ trợ còn hiệu lực.");
 		}
-		handoff.requireTransferable(f);
+		handoff.requirePublishable(f);
+		java.time.Instant deadline = req.deadline() == null || HandoffService.sameInstant(req.deadline(), f.deadline())
+				? f.deadline()
+				: handoff.checkNextDeadline(f, req.deadline());
 		UUID executor = tasks.executorOf(f);
 		if (!req.beneficiaryId().equals(executor)) {
 			throw Err.unprocessable("BENEFICIARY_MISMATCH", "Người được hỗ trợ phải là người đang thực hiện task.");
@@ -147,7 +150,7 @@ public class HelpRequestService {
 				""").param("p", projectId).param("sr", linked.orElse(null)).param("t", f.taskId()).param("r", f.roundId())
 				.param("ben", req.beneficiaryId()).param("apr", approver).param("by", lead.userId())
 				.param("title", req.title().trim()).param("desc", req.description().trim()).param("exp", expected)
-				.param("diff", f.difficulty()).param("dl", DbTime.toDb(f.deadline()))
+				.param("diff", f.difficulty()).param("dl", DbTime.toDb(deadline))
 				.param("eff", positiveOrNull(req.estimatedEffortMinutes(), "estimatedEffortMinutes"))
 				.param("skill", blankToNull(req.skillNotes())).param("budget", budget.map(BudgetFacts::budgetId).orElse(null))
 				.param("units", budget.map(BudgetFacts::units).orElse(null)).param("at", DbTime.toDb(now)).query(UUID.class)
@@ -202,8 +205,9 @@ public class HelpRequestService {
 		params.put("u", user.id());
 		switch (t) {
 			case "OPEN" -> where.append(" AND h.status = 'OPEN'");
+			case "ASSIGNED" -> where.append(" AND h.status IN ('MATCHED', 'IN_PROGRESS', 'SUBMITTED')");
 			case "MY_OFFERS" -> where.append(" AND EXISTS (SELECT 1 FROM support_offers o WHERE o.help_request_id = h.id AND o.helper_id = :u)");
-			case "MY_WORK" -> where.append(" AND EXISTS (SELECT 1 FROM support_works w WHERE w.help_request_id = h.id AND w.helper_id = :u AND w.status <> 'APPROVED')");
+			case "MY_WORK" -> where.append(" AND h.status <> 'CANCELLED' AND EXISTS (SELECT 1 FROM support_works w WHERE w.help_request_id = h.id AND w.helper_id = :u AND w.status <> 'APPROVED')");
 			default -> where.append(" AND h.status IN ('COMPLETED', 'CANCELLED')");
 		}
 		if (difficulty != null) {
@@ -271,16 +275,22 @@ public class HelpRequestService {
 		Integer effort = req.estimatedEffortMinutes() != null ? positiveOrNull(req.estimatedEffortMinutes(), "estimatedEffortMinutes")
 				: r.effort();
 		String skill = req.skillNotes() != null ? blankToNull(req.skillNotes()) : r.skillNote();
-		boolean important = !Objects.equals(desc, r.description()) || !Objects.equals(expected, r.expectedOutput());
+		Instant deadline = r.deadline();
+		if (req.deadline() != null && !HandoffService.sameInstant(req.deadline(), r.deadline())) {
+			TaskFacts f = tasks.facts(r.projectId(), r.taskId()).orElseThrow(() -> ApiException.notFound("Không tìm thấy task."));
+			deadline = handoff.checkNextDeadline(f, req.deadline());
+		}
+		// tên, phạm vi, đầu ra, deadline là điều Helper đã đồng ý (L2-1)
+		boolean important = !Objects.equals(title, r.title()) || !Objects.equals(desc, r.description())
+				|| !Objects.equals(expected, r.expectedOutput()) || !Objects.equals(deadline, r.deadline());
 		Instant now = clock.instant();
 		jdbc.sql("""
 				UPDATE help_requests SET title = :t, description = :d, expected_output = :e, effort_estimate_minutes = :f,
-				       skill_note = :s, updated_at = :at, version = version + 1 WHERE id = :id
+				       skill_note = :s, deadline = :dl, updated_at = :at, version = version + 1 WHERE id = :id
 				""").param("t", title).param("d", desc).param("e", expected).param("f", effort).param("s", skill)
-				.param("at", DbTime.toDb(now)).param("id", helpRequestId).update();
+				.param("dl", DbTime.toDb(deadline)).param("at", DbTime.toDb(now)).param("id", helpRequestId).update();
 		if (important) {
-			jdbc.sql("UPDATE support_offers SET needs_reconfirmation = true WHERE help_request_id = :h AND status = 'PENDING'")
-					.param("h", helpRequestId).update();
+			notices.requireReconfirmation(helpRequestId);
 		}
 		audit.log(r.projectId(), lead.userId(), "HELP_REQUEST", helpRequestId, "HELP_REQUEST_UPDATED", null,
 				Map.of("importantChange", important));
@@ -302,7 +312,7 @@ public class HelpRequestService {
 				throw Err.conflict("HELP_REQUEST_NOT_OPEN", "Yêu cầu đã hoàn tất.");
 			}
 			throw Err.conflict("HELP_REQUEST_HAS_HELPER",
-					"Đã có người nhận phần việc; hãy xử lý bàn giao qua phần việc hỗ trợ (báo không thể hoàn thành / giải quyết).");
+					"Đã có người nhận phần việc; muốn đổi người, TL kết thúc bàn giao tại mục Nhận làm thay của task.");
 		}
 		if (r.version() != req.version()) {
 			throw ApiException.versionConflict();
