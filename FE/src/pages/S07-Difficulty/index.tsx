@@ -9,6 +9,7 @@ import {
   useResolveRisk,
   useRiskReports,
   useSupportRequest,
+  useTaskSupportRequests,
 } from '@/api/support'
 import { useTask } from '@/api/tasks'
 import {
@@ -16,10 +17,13 @@ import {
   RiskReportStatus,
   RiskType,
   SupportRequestAction,
+  SupportRequestDecision,
   SupportRequestLeadAction,
+  SupportRequestStatus,
   TaskAction,
   type SupportRequest,
 } from '@/api/types'
+import { useCurrentUser } from '@/app/auth/authContext'
 import { useGroup } from '@/app/group/groupContext'
 import { useModalClose } from '@/app/modal'
 import { paths } from '@/app/routes'
@@ -70,6 +74,12 @@ function NewRequest({ onClose }: { onClose: () => void }) {
   const form = useForm<NewValues>({ defaultValues: { obstacleType: ObstacleType.TECHNICAL, description: '', neededSupport: '', impact: '', expectedDate: '' } })
   const [sentId, setSentId] = useState<string | null>(null)
   const errors = form.formState.errors
+  // đã có đề nghị chưa đóng cho task này → dẫn tới đó thay vì bắt nhập lại rồi nhận 409
+  const me = useCurrentUser()
+  const mine = useTaskSupportRequests(groupId, taskId)
+  // lọc theo người gửi: server trả cho TL mọi đề nghị, không chỉ của họ
+  const unresolved = mine.data?.items.find((request) => request.sender.userId === me.userId && request.status !== SupportRequestStatus.RESOLVED)
+  const sent = !sentId && !create.isPending && !create.isSuccess ? unresolved : undefined
 
   // Điều hướng sau khi Guard đã được tắt (state đã commit).
   useEffect(() => {
@@ -92,7 +102,10 @@ function NewRequest({ onClose }: { onClose: () => void }) {
           toast.success(t('support.sent'))
           setSentId(request.id)
         },
-        onError: (error) => void applyFieldErrors(error, form.setError),
+        onError: (error) => {
+          applyFieldErrors(error, form.setError)
+          if (hasStatus(error, 409)) void mine.refetch()
+        },
       },
     )
   })
@@ -108,17 +121,24 @@ function NewRequest({ onClose }: { onClose: () => void }) {
           <Button variant="secondary" onClick={onClose}>
             {t('common.cancel')}
           </Button>
-          <Button type="submit" form="support-form" loading={create.isPending} disabled={!task.data?.allowedActions.includes(TaskAction.REPORT_DIFFICULTY)}>
-            {t('support.send')}
-          </Button>
+          {sent ? (
+            <ButtonLink to={paths.difficulty(groupId, sent.id)} replace preventScrollReset>
+              {t('support.viewSent')}
+            </ButtonLink>
+          ) : (
+            <Button type="submit" form="support-form" loading={create.isPending} disabled={!task.data?.allowedActions.includes(TaskAction.REPORT_DIFFICULTY)}>
+              {t('support.send')}
+            </Button>
+          )}
         </>
       }
     >
-      <UnsavedChangesGuard when={form.formState.isDirty && !sentId} />
+      <UnsavedChangesGuard when={form.formState.isDirty && !sentId && !sent} />
+      {sent ? <InlineError tone="warning" message={t('support.alreadySent')} /> : null}
       {task.isLoading ? <LoadingSkeleton variant="text" /> : null}
       {task.isError ? <InlineError error={task.error} onRetry={() => void task.refetch()} /> : null}
       {task.data && !task.data.allowedActions.includes(TaskAction.REPORT_DIFFICULTY) ? <InlineError tone="warning" message={t('workflow.difficultyLocked')} /> : null}
-      {task.data?.allowedActions.includes(TaskAction.REPORT_DIFFICULTY) ? (
+      {!sent && task.data?.allowedActions.includes(TaskAction.REPORT_DIFFICULTY) ? (
         <form id="support-form" noValidate onSubmit={(event) => void submit(event)} className={styles.stack}>
           <p>
             <strong>{t('fields.task')}: </strong>
@@ -181,7 +201,7 @@ function RequestView({ id, onClose }: { id: string; onClose: () => void }) {
       {data ? (
         <div className={styles.stack}>
           <Details request={data} groupId={groupId} />
-          {isLeader ? <LeadPanel request={data} groupId={groupId} /> : <SenderPanel request={data} groupId={groupId} />}
+          {isLeader ? <LeadPanel request={data} groupId={groupId} onReload={() => void request.refetch()} /> : <SenderPanel request={data} groupId={groupId} />}
           {isLeader ? <RiskSection request={data} groupId={groupId} /> : null}
         </div>
       ) : null}
@@ -231,10 +251,21 @@ function Details({ request, groupId }: { request: SupportRequest; groupId: strin
 function SenderPanel({ request, groupId }: { request: SupportRequest; groupId: string }) {
   const t = useT()
   const published = request.publishedHelpRequestIds[0]
+  // phương án TL chọn: đăng Workspace không kèm lời nhắn, nên không được suy "chưa phản hồi" từ `leadResponse`
+  const decision =
+    request.decision === SupportRequestDecision.HELP_PUBLISHED
+      ? ('support.decisionPublished' as const)
+      : request.decision === SupportRequestDecision.RESOLVED_PRIVATELY
+        ? ('support.decisionPrivate' as const)
+        : request.status === SupportRequestStatus.IN_REVIEW
+          ? ('support.decisionDiscuss' as const)
+          : null
   return (
     <section className={styles.stack} aria-label={t('support.responseTitle')}>
       <h3 className={styles.title}>{t('support.responseTitle')}</h3>
-      {request.leadResponse ? <p className={styles.pre}>{request.leadResponse}</p> : <p className={styles.muted}>{t('support.waiting')}</p>}
+      {decision ? <p>{t(decision)}</p> : null}
+      {request.leadResponse ? <p className={styles.pre}>{request.leadResponse}</p> : null}
+      {!decision && !request.leadResponse ? <p className={styles.muted}>{t('support.waiting')}</p> : null}
       {published ? (
         <ButtonLink to={paths.helpRequest(groupId, published)} variant="secondary">
           {t('support.viewPublished')}
@@ -248,7 +279,7 @@ interface DecisionValues {
   response: string
 }
 
-function LeadPanel({ request, groupId }: { request: SupportRequest; groupId: string }) {
+function LeadPanel({ request, groupId, onReload }: { request: SupportRequest; groupId: string; onReload: () => void }) {
   const t = useT()
   const toast = useToast()
   const decide = useDecideSupportRequest(groupId, request.id)
@@ -260,7 +291,15 @@ function LeadPanel({ request, groupId }: { request: SupportRequest; groupId: str
       if (decide.isPending) return
       decide.mutate(
         { action, response: values.response.trim(), version: request.version },
-        { onSuccess: () => { toast.success(t('support.decided')); form.reset() } },
+        {
+          onSuccess: () => {
+            toast.success(t('support.decided'))
+            form.reset()
+          },
+          onError: (error) => {
+            if (hasStatus(error, 409)) onReload()
+          },
+        },
       )
     })()
   const publishHref = `${paths.help(groupId)}?create=1&taskId=${encodeURIComponent(request.taskId)}&supportRequestId=${encodeURIComponent(request.id)}`
@@ -269,6 +308,11 @@ function LeadPanel({ request, groupId }: { request: SupportRequest; groupId: str
     <section className={styles.stack} aria-label={t('support.leadActions')}>
       <h3 className={styles.title}>{t('support.leadActions')}</h3>
       {request.leadResponse ? <p className={styles.pre}>{t('support.yourResponse', { text: request.leadResponse })}</p> : null}
+      {request.publishedHelpRequestIds[0] ? (
+        <ButtonLink to={paths.helpRequest(groupId, request.publishedHelpRequestIds[0])} variant="secondary">
+          {t('support.viewPublished')}
+        </ButtonLink>
+      ) : null}
       {canDecide ? (
         <form noValidate onSubmit={(event) => event.preventDefault()} className={styles.stack}>
           <FormField label={t('support.response')} required error={form.formState.errors.response?.message}>

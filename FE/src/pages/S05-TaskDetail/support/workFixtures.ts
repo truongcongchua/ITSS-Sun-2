@@ -49,6 +49,8 @@ export const supportWork = (overrides: Partial<SupportWork> = {}): SupportWork =
   cannotSubmitReason: null,
   canReviewNow: false,
   successorHelpRequestId: null,
+  helperSupportRequestId: null,
+  currentDeadline: '2026-11-27T13:00:00Z',
   allowedActions: [SupportWorkAction.SUBMIT_RESULT, SupportWorkAction.REPORT_UNABLE],
   version: 1,
   ...overrides,

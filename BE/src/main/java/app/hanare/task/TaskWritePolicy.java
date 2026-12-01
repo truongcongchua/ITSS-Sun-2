@@ -21,6 +21,16 @@ public final class TaskWritePolicy {
 				&& !reported && !s.cycle(c.round().cycleId()).isClosed(s.now());
 	}
 
+	/**
+	 * Solution 2 §4: "Cần giúp đỡ" (gửi riêng TL, không đổi task/hạn/điểm) dùng được cho MỌI task đã duyệt mình còn phụ
+	 * trách — kể cả đã gửi báo cáo checkpoint, đã qua giờ chốt chờ chuyển kỳ hay đang chờ sửa. Chỉ trừ task đã DONE, đang
+	 * có bản nộp chờ TL duyệt, hoặc vòng cũ đã chuyển kỳ.
+	 */
+	public static boolean canAskForHelp(Ctx c) {
+		return c.committed() && !"ACCEPTED".equals(c.round().state()) && !"CARRIED_OVER".equals(c.round().state())
+				&& !(c.sub() != null && c.rev() == null);
+	}
+
 	public static void requireExecution(JdbcClient jdbc, Scope s, Ctx c) {
 		if (!canExecute(s, c, reported(jdbc, c.round().id()))) {
 			throw ApiException.invalidState("Vòng đã nộp kết quả, đã báo cáo hoặc đã khóa. Hãy cập nhật báo cáo nếu kỳ còn mở.");
@@ -32,15 +42,5 @@ public final class TaskWritePolicy {
 				&& !canExecute(s, c, reported(jdbc, c.round().id())))) {
 			throw ApiException.invalidState("Kế hoạch của vòng đã bị khóa.");
 		}
-	}
-
-	public static void requireRoundExecution(JdbcClient jdbc, UUID roundId, java.time.Instant now) {
-		boolean allowed = jdbc.sql("""
-				SELECT EXISTS(SELECT 1 FROM task_review_rounds r JOIN checkpoint_cycles c ON c.id = r.cycle_id
-				 WHERE r.id = :r AND r.state = 'ACTIVE' AND r.effective_plan_id IS NOT NULL
-				 AND c.status IN ('OPEN','SCHEDULED') AND c.closes_at >= :now
-				 AND NOT EXISTS(SELECT 1 FROM task_submissions s WHERE s.round_id = r.id))
-				""").param("r", roundId).param("now", app.hanare.common.DbTime.toDb(now)).query(Boolean.class).single();
-		if (!allowed || reported(jdbc, roundId)) throw ApiException.invalidState("Vòng đã nộp, đã báo cáo hoặc đã khóa.");
 	}
 }

@@ -11,6 +11,7 @@ import type {
   RiskReport,
   SupportRequest,
   SupportRequestDecisionRequest,
+  SupportRequestSummary,
 } from './types'
 
 const enc = encodeURIComponent
@@ -33,6 +34,19 @@ export function useSupportRequest(id: string | undefined) {
     queryFn: ({ signal }) => api.get<SupportRequest>(`/support-requests/${enc(id ?? '')}`, { signal }),
     enabled: !!id,
     retry: false,
+  })
+}
+
+/**
+ * Đề nghị riêng của một task (chỉ id/trạng thái, không có nội dung). Server tự giới hạn: TL thấy tất cả,
+ * thành viên chỉ thấy đề nghị của chính mình.
+ */
+export function useTaskSupportRequests(groupId: string, taskId: string, enabled = true) {
+  return useQuery({
+    queryKey: ['support', 'by-task', groupId, taskId] as const,
+    queryFn: ({ signal }) =>
+      api.get<Page<SupportRequestSummary>>(`/groups/${enc(groupId)}/support-requests`, { signal, query: { taskId, size: 20 } }),
+    enabled: enabled && !!groupId && !!taskId,
   })
 }
 

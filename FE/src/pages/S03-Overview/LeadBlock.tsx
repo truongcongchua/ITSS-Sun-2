@@ -1,12 +1,33 @@
 import { Link } from 'react-router'
-import type { LeadPanel, ReviewQueueItem } from '@/api/types'
+import type { CycleTaskRow, LeadPanel, ReviewQueueItem } from '@/api/types'
 import { useReviewQueue } from '@/api/tasks'
 import { paths } from '@/app/routes'
-import { InlineError, LoadingSkeleton, StatusChip, useStatusChip } from '@/components'
+import { InlineError, LoadingSkeleton, PointsText, StatusChip, useStatusChip } from '@/components'
 import { useT } from '@/i18n'
 import { useFormatters } from '@/lib/timeZoneContext'
 import { Section } from './blocks'
 import styles from './Overview.module.css'
+
+/** Solution 2 · L3: ngay trong hàng đợi — nhãn `Nhận làm thay`, Helper hiện tại, Member gốc, P_t. */
+function TakeoverInfo({ row }: { row: CycleTaskRow }) {
+  const t = useT()
+  const f = useFormatters()
+  if (!row.takeover) return null
+  return (
+    <div className={styles.queueHandoff} data-testid="queue-handoff">
+      <StatusChip tone="info" size="sm" icon="users" label={t('handoff.badge')} />
+      <p>{t('handoff.queueLine', { helper: row.currentExecutor.name, original: row.originalAssignee.name })}</p>
+      {row.points ? (
+        // mọi dòng ở hàng đợi đều chưa được nghiệm thu
+        <p>
+          <PointsText>{f.pointsLabel(row.points)}</PointsText>
+          {' · '}
+          <span>{t('handoff.pendingNoPoints')}</span>
+        </p>
+      ) : null}
+    </div>
+  )
+}
 
 function QueueList({ groupId, items }: { groupId: string; items: ReviewQueueItem[] }) {
   const chip = useStatusChip()
@@ -20,6 +41,7 @@ function QueueList({ groupId, items }: { groupId: string; items: ReviewQueueItem
             {row.title}
           </Link>
           <p className={styles.muted}>{row.assignee.name} · {f.dateTime(row.deadline)}</p>
+          <TakeoverInfo row={row} />
           {submission?.evidence.map((e) => <a key={e.url} href={e.url} target="_blank" rel="noreferrer">{e.label || e.url}</a>)}
           {row.reportNote ? <p>{row.reportNote}</p> : null}
           {row.expectedCompletionAt ? <p>{t('workflow.proposed', { at: f.dateTime(row.expectedCompletionAt) })}</p> : null}

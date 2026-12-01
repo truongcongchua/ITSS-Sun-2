@@ -24,6 +24,7 @@ import app.hanare.points.TaskReader.TaskFacts;
 import app.hanare.security.CurrentUser;
 import app.hanare.security.GroupAccess;
 import app.hanare.security.GroupMembership;
+import app.hanare.task.Ops;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -37,8 +38,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Offer tự nguyện (không có "từ chối/bỏ qua"), rút, xác nhận lại, và TL chấp thuận: một transaction bàn giao người thực
- * hiện + toàn bộ quyền nhận P_t (không ghi ledger — điểm chỉ ghi khi TL duyệt kết quả).
+ * Offer tự nguyện, rút, xác nhận lại, TL "Không chọn" (lịch sự, không lý do, không đánh giá) và TL chấp thuận: một
+ * transaction bàn giao người thực hiện + toàn bộ quyền nhận P_t (không ghi ledger — điểm chỉ ghi khi TL duyệt kết quả).
  */
 @Service
 public class OfferService {
@@ -52,11 +53,15 @@ public class OfferService {
 	private final SupportWorkService works;
 	private final AuditWriter audit;
 	private final NotificationService notifications;
+	private final HelpNotices notices;
+	private final Ops ops;
 	private final Clock clock;
 
 	public OfferService(JdbcClient jdbc, GroupAccess access, Lookups lookups, TaskReader tasks, HelpViews views,
 			HandoffService handoff, SupportWorkService works, AuditWriter audit, NotificationService notifications,
-			Clock clock) {
+			HelpNotices notices, Ops ops, Clock clock) {
+		this.notices = notices;
+		this.ops = ops;
 		this.jdbc = jdbc;
 		this.access = access;
 		this.lookups = lookups;
@@ -90,6 +95,7 @@ public class OfferService {
 			}
 			throw Err.conflict("HELP_ALREADY_MATCHED", "Công việc đã có người hỗ trợ.");
 		}
+		requireTakingOffers(r);
 		if (r.version() != req.helpRequestVersion()) {
 			throw ApiException.versionConflict();
 		}
@@ -108,6 +114,14 @@ public class OfferService {
 				.param("at", DbTime.toDb(now)).query(UUID.class).single();
 		notifyOffered(r, user.id(), id, "offer:" + id);
 		return views.offerDto(views.offer(id));
+	}
+
+	/** M1: yêu cầu không còn hợp lệ không nhận đề nghị mới / xác nhận lại (rút đề nghị thì luôn được). */
+	private void requireTakingOffers(Req r) {
+		Optional<ApiException> blocker = handoff.offerBlocker(r.projectId(), r.taskId(), r.beneficiaryId(), r.deadline());
+		if (blocker.isPresent()) {
+			throw blocker.get();
+		}
 	}
 
 	private void notifyOffered(Req r, UUID helper, UUID offerId, String dedupSuffix) {
@@ -154,11 +168,47 @@ public class OfferService {
 		if (!"OPEN".equals(r.status())) {
 			throw Err.conflict("HELP_REQUEST_NOT_OPEN", "Yêu cầu không còn mở.");
 		}
+		requireTakingOffers(r);
 		if (r.version() != req.helpRequestVersion()) {
 			throw ApiException.versionConflict();
 		}
 		jdbc.sql("UPDATE support_offers SET needs_reconfirmation = false WHERE id = :id").param("id", offerId).update();
 		notifyOffered(r, user.id(), offerId, "offer:" + offerId + ":reconfirm:" + r.version());
+		return views.offerDto(views.offer(offerId));
+	}
+
+	// ------------------------------------------------------------------------------------------------ TL "Không chọn"
+
+	/**
+	 * L2: TL không chọn MỘT đề nghị đang chờ (lưu lại, tải lại không hiện lại). Yêu cầu vẫn mở; người đề nghị không bị
+	 * đánh giá gì và có thể đề nghị lại.
+	 */
+	@Transactional
+	public SupportOfferDto decline(UUID offerId, CurrentUser user) {
+		Offer o0 = views.offer(offerId);
+		GroupMembership lead = access.requireLeader(o0.projectId(), user);
+		app.hanare.task.WorkflowLocks.project(jdbc, o0.projectId());
+		Req r = views.reqForUpdate(o0.helpRequestId());
+		if (!lead.userId().equals(r.createdBy())) {
+			throw ApiException.of(ErrorCode.LEAD_ONLY, "Chỉ người đăng yêu cầu được trả lời đề nghị.");
+		}
+		Offer o = views.offer(offerId);
+		if ("NOT_SELECTED".equals(o.status())) {
+			return views.offerDto(o);
+		}
+		if (!"PENDING".equals(o.status())) {
+			throw Err.conflict("OFFER_NOT_PENDING", "Đề nghị không còn ở trạng thái chờ.");
+		}
+		jdbc.sql("""
+				UPDATE support_offers SET status = 'NOT_SELECTED', decided_at = :at, decided_by = :by, needs_reconfirmation = false
+				 WHERE id = :id
+				""").param("at", DbTime.toDb(clock.instant())).param("by", lead.userId()).param("id", offerId).update();
+		audit.log(r.projectId(), lead.userId(), "HELP_REQUEST", r.id(), "HELP_OFFER_NOT_SELECTED", null,
+				Map.of("offerId", offerId));
+		notifications.publish(new NotificationEvent(r.projectId(), "SUPPORT_NOT_SELECTED", "HELP_REQUEST", r.id(), null,
+				"offer:" + offerId + ":not-selected", List.of(o.helperId()), "Cảm ơn bạn đã sẵn lòng hỗ trợ",
+				"Lần này TL chưa chọn đề nghị của bạn cho \"" + r.title() + "\". Cảm ơn bạn đã sẵn lòng giúp nhóm.",
+				Map.of("helpRequestId", r.id().toString())));
 		return views.offerDto(views.offer(offerId));
 	}
 
@@ -204,7 +254,10 @@ public class OfferService {
 		if (!beneficiary.equals(tasks.executorOf(f))) {
 			throw Err.conflict("TASK_NOT_TRANSFERABLE", "Người thực hiện task đã thay đổi kể từ khi đăng yêu cầu.");
 		}
-		Optional<BudgetFacts> budget = r.budgetId() == null ? Optional.empty() : tasks.budget(r.taskId());
+		// L2-1 / L2-6: hạn Helper đồng ý chưa qua và task không bị đổi so với yêu cầu
+		handoff.requireAgreedTerms(f, r.deadline(), r.difficulty());
+		// quyền nhận điểm đi theo quỹ HIỆN TẠI của task (phương án điểm có thể được khóa sau khi đăng)
+		Optional<BudgetFacts> budget = tasks.budget(r.taskId()).filter(b -> "FUNDED".equals(b.state()));
 		if (budget.isPresent()) {
 			if (budget.get().awarded()) {
 				throw Err.conflict("TASK_ALREADY_DONE", "Task đã được ghi điểm.");
@@ -215,6 +268,11 @@ public class OfferService {
 		}
 		Instant now = clock.instant();
 		UUID helper = offer.helperId();
+		Long units = budget.map(BudgetFacts::units).orElse(null);
+		// T-12: người nhận việc phải còn là thành viên đang hoạt động của nhóm
+		if (!access.isActiveMember(r.projectId(), helper)) {
+			throw Err.conflict("OFFER_HELPER_NOT_ACTIVE", "Người đề nghị không còn là thành viên của nhóm nên không thể nhận việc.");
+		}
 		// offer được chọn / các offer còn lại không được chọn (lịch sự, không lý do)
 		List<UUID> notSelected = jdbc.sql("""
 				SELECT id FROM support_offers WHERE help_request_id = :h AND status = 'PENDING' AND id <> :o ORDER BY created_at
@@ -234,7 +292,7 @@ public class OfferService {
 				VALUES (:p, :h, :o, :u, :apr, :scope, :dl, :diff, :units, :at, :at) RETURNING id
 				""").param("p", r.projectId()).param("h", helpRequestId).param("o", offer.id()).param("u", helper)
 				.param("apr", r.approverId()).param("scope", r.description()).param("dl", DbTime.toDb(r.deadline()))
-				.param("diff", r.difficulty()).param("units", r.units()).param("at", DbTime.toDb(now)).query(UUID.class)
+				.param("diff", r.difficulty()).param("units", units).param("at", DbTime.toDb(now)).query(UUID.class)
 				.single();
 		jdbc.sql("UPDATE help_requests SET status = 'IN_PROGRESS', updated_at = :at, version = version + 1 WHERE id = :id")
 				.param("at", DbTime.toDb(now)).param("id", helpRequestId).update();
@@ -243,7 +301,11 @@ public class OfferService {
 					.param("at", DbTime.toDb(now)).param("h", helpRequestId).update();
 			handoff.swapAssignment(r.projectId(), budget.get(), helper, helpRequestId, workId, lead.userId(), now);
 		}
-		handoff.handoffRevision(f, helper, lead.userId(), now, "Bàn giao hỗ trợ cho " + lookups.userName(helper));
+		handoff.handoffRevision(f, helper, lead.userId(), now, "Bàn giao hỗ trợ cho " + lookups.userName(helper),
+				HandoffService.sameInstant(r.deadline(), f.deadline()) ? null : r.deadline());
+		ops.history(r.projectId(), lead.userId(), r.taskId(), "SUPPORT_HANDOFF", f.roundNo(),
+				lookups.userName(lead.userId()) + " bàn giao task cho " + lookups.userName(helper) + " (làm thay "
+						+ lookups.userName(beneficiary) + ")", workId);
 		jdbc.sql("""
 				INSERT INTO support_work_events (project_id, work_id, kind, actor_id, occurred_at)
 				VALUES (:p, :w, 'OFFER_ACCEPTED', :a, :at)
@@ -252,16 +314,21 @@ public class OfferService {
 		Map<String, Object> after = new LinkedHashMap<>();
 		after.put("helperId", helper);
 		after.put("workId", workId);
-		after.put("units", r.units());
+		after.put("units", units);
 		audit.log(r.projectId(), lead.userId(), "HELP_REQUEST", helpRequestId, "HELP_OFFER_ACCEPTED", null, after);
 		notifications.publish(new NotificationEvent(r.projectId(), "SUPPORT_ACCEPTED", "SUPPORT_WORK", workId, null,
 				"help:" + helpRequestId + ":accepted:" + offer.id(), List.of(helper), "Đề nghị hỗ trợ đã được chấp thuận",
 				"TL đã chấp thuận đề nghị của bạn cho \"" + r.title() + "\". Điểm chỉ được ghi sau khi TL duyệt kết quả.",
 				Map.of("workId", workId.toString(), "taskId", r.taskId().toString())));
+		// L2-4: người gốc luôn được báo, dẫn về chính task (kể cả khi nhóm chưa có phương án điểm)
+		notices.taskChanged(r.projectId(), r.taskId(), "help:" + helpRequestId + ":handoff:original", List.of(beneficiary),
+				"Task của bạn đã có người nhận làm thay",
+				lookups.userName(helper) + " nhận làm thay task " + f.title()
+						+ ". Bạn không phải báo cáo task này ở các kỳ tới; lịch sử trước đó vẫn được giữ.");
 		if (budget.isPresent()) {
 			notifications.publish(new NotificationEvent(r.projectId(), "POINT_ASSIGNMENT_CHANGED", "HELP_REQUEST", helpRequestId,
 					null, "help:" + helpRequestId + ":assignment", List.of(beneficiary, helper), "Quyền nhận điểm đã chuyển",
-					"Quyền nhận " + PointMath.label(r.units()) + " điểm % của task " + f.title() + " đã chuyển cho "
+					"Quyền nhận " + PointMath.label(units) + " điểm % của task " + f.title() + " đã chuyển cho "
 							+ lookups.userName(helper) + " (khả năng nhận, chưa phải điểm đã ghi).",
 					Map.of("taskId", r.taskId().toString(), "helpRequestId", helpRequestId.toString())));
 		}

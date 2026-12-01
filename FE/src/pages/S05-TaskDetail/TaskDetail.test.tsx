@@ -48,7 +48,7 @@ describe('helper S05', () => {
 })
 
 describe('S05 — xem chi tiết (Member)', () => {
-  it('hai nhãn kế hoạch/thực hiện tách bạch, mốc thời gian, kết quả đã nộp (đúng hạn, bản TL sẽ xét), điểm P_t và quyền riêng tư', async () => {
+  it('[S2-A1] hai nhãn kế hoạch/thực hiện tách bạch, mốc thời gian, kết quả đã nộp (đúng hạn, bản TL sẽ xét), điểm P_t và quyền riêng tư', async () => {
     mockApi([
       ['GET', TASK, taskDetail({ originalDeadline: '2026-11-19T13:00:00Z', allowedActions: [TaskAction.VIEW_RESULT, TaskAction.REPORT_CHECKPOINT, TaskAction.REPORT_DIFFICULTY] })],
       ...common(GroupRole.MEMBER),
@@ -81,7 +81,7 @@ describe('S05 — xem chi tiết (Member)', () => {
     expect(screen.queryByRole('button', { name: 'Gửi kết quả' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Xác nhận quyết định' })).not.toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Báo cáo checkpoint' })).toHaveAttribute('href', `${pageUrl}/checkpoint`)
-    expect(screen.getByRole('link', { name: 'Báo khó khăn' })).toHaveAttribute('href', `${pageUrl}/difficulty`)
+    expect(screen.getByRole('link', { name: 'Cần giúp đỡ' })).toHaveAttribute('href', `${pageUrl}/difficulty`)
   })
 
   it('bản sửa chờ duyệt hiển thị song song với bản đang hiệu lực, kèm giá trị cũ/mới, người gửi, lý do', async () => {
@@ -449,6 +449,40 @@ describe('S05 — TL duyệt kết quả', () => {
     await user.click(await screen.findByRole('button', { name: 'Xác nhận quyết định' }))
     expect(await screen.findByText(/Có bản nộp mới hơn hoặc quyền nhận điểm vừa đổi/)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Tải lại' })).toBeInTheDocument()
+  })
+})
+
+describe('S05 — TL yêu cầu sửa và chốt hạn vòng sau ngay trong khung duyệt (L3-4)', () => {
+  it('[UI-09] ô hạn có nhãn riêng; thiếu ngày thì lỗi hiện tại ô ngày; đủ thì gửi kèm carryover', async () => {
+    const api = mockApi([
+      ['GET', TASK, taskDetail({ allowedActions: [TaskAction.REVIEW_RESULT, TaskAction.VIEW_RESULT] })],
+      [
+        'GET',
+        '/task-submissions/sub-1/review-preview',
+        { submissionId: 'sub-1', cutoffAt: '2026-11-20T15:00:00Z', canReview: true, cannotReviewReason: null, authorizedReviewer: MINH, alreadyReviewed: false, awardPreview: null, supportWork: null },
+      ],
+      ['POST', '/task-submissions/sub-1/review', () => apiError(409, 'X', 'dừng ở đây')],
+      ...common(GroupRole.LEAD),
+    ])
+    const user = userEvent.setup()
+    renderApp(pageUrl)
+    await user.click(await screen.findByRole('radio', { name: 'Cần sửa' }))
+    await user.type(screen.getByLabelText(/^Mô tả lỗi hoặc yêu cầu cập nhật/), 'Thiếu bước triển khai tự động')
+    await user.click(screen.getByRole('checkbox', { name: 'Yêu cầu sửa và chuyển kỳ' }))
+    const date = await screen.findByLabelText(/^Hạn xử lý tiếp/)
+    expect(screen.getByLabelText(/^Giờ xử lý tiếp/)).toHaveAttribute('type', 'time')
+    expect(screen.getByLabelText(/^Kỳ xử lý tiếp/).tagName).toBe('SELECT')
+
+    await user.click(screen.getByRole('button', { name: 'Xác nhận quyết định' }))
+    await waitFor(() => expect(date).toHaveAttribute('aria-invalid', 'true'))
+    expect(date).toHaveAccessibleDescription(expect.stringContaining('Chọn ngày và giờ hạn xử lý tiếp'))
+    expect(screen.getByLabelText(/^Mô tả lỗi hoặc yêu cầu cập nhật/)).not.toHaveAttribute('aria-invalid')
+    expect(api.writes('POST', '/task-submissions/sub-1/review')).toHaveLength(0)
+
+    fireEvent.change(date, { target: { value: '2026-11-27' } })
+    await user.click(screen.getByRole('button', { name: 'Xác nhận quyết định' }))
+    await waitFor(() => expect(api.writes('POST', '/task-submissions/sub-1/review')).toHaveLength(1))
+    expect(api.writes('POST', '/task-submissions/sub-1/review')[0]?.body).toMatchObject({ decision: 'FIX_REQUIRED', carryover: { targetCycleId: 'cyc-4' } })
   })
 })
 

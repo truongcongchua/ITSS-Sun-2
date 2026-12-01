@@ -51,9 +51,11 @@ public class DashboardService {
 	private final CycleData data;
 	private final CycleLifecycle lifecycle;
 	private final JsonMapper mapper;
+	private final app.hanare.help.HandoffService handoff;
 
 	public DashboardService(JdbcClient jdbc, GroupAccess access, Scope.Factory scopes, TaskReader reader, TaskViews views,
-			CycleData data, CycleLifecycle lifecycle, JsonMapper mapper) {
+			CycleData data, CycleLifecycle lifecycle, JsonMapper mapper, app.hanare.help.HandoffService handoff) {
+		this.handoff = handoff;
 		this.jdbc = jdbc;
 		this.access = access;
 		this.scopes = scopes;
@@ -391,6 +393,8 @@ public class DashboardService {
 			String diff = rs.getString("difficulty");
 			UUID by = J.uuid(rs, "created_by");
 			UUID ben = J.uuid(rs, "beneficiary_id");
+			// M1: cùng nhãn với Workspace — yêu cầu không còn nhận đề nghị thì không ghi "đang tìm người"
+			boolean paused = handoff.offerBlocker(s.projectId(), task, ben, J.inst(rs, "deadline")).isPresent();
 			return J.o("id", J.uuid(rs, "id"), "groupId", s.projectId(), "title", rs.getString("title"),
 					"descriptionPreview", desc.length() > 200 ? desc.substring(0, 200) : desc,
 					"expectedOutput", rs.getString("expected_output"),
@@ -399,7 +403,8 @@ public class DashboardService {
 					"estimatedEffortMinutes", rs.getObject("effort_estimate_minutes", Integer.class),
 					"points", units == null ? null : J.amount(units),
 					"pointLabel", units == null ? null : TaskViews.difficultyLabel(diff) + " · +" + J.percentLabel(units) + " điểm % khi TL duyệt",
-					"status", rs.getString("status"), "statusLabel", "Đang tìm người nhận làm thay toàn bộ task",
+					"status", rs.getString("status"), "statusLabel",
+					paused ? "Tạm ngưng nhận đề nghị — chờ TL cập nhật" : "Đang tìm người nhận làm thay toàn bộ task",
 					"myRoleInRequest", me.equals(by) ? "REQUESTER" : me.equals(ben) ? "BENEFICIARY" : "VIEWER",
 					"myOfferStatus", rs.getString("my_offer"), "workId", J.uuid(rs, "work_id"), "createdAt", J.inst(rs, "created_at"));
 		}).list();

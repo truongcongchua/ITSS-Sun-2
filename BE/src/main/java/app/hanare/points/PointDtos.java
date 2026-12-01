@@ -74,7 +74,7 @@ public final class PointDtos {
 	public record PointTaskRow(UUID taskId, String title, String difficulty, PointAmount points,
 			UserRef originalAssignee, UserRef currentRecipient, String source, CycleRef cycle, Instant deadline,
 			String status, String statusLabel, UserRef transferredTo, boolean heldForRequest, UUID helpRequestId,
-			UUID workId) {
+			UUID workId, boolean recorded) {
 	}
 
 	public record PointHistoryItem(UUID id, String group, String kind, Instant occurredAt, TaskRef task,

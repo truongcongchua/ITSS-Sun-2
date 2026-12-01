@@ -1,5 +1,6 @@
 package app.hanare.help;
 
+import app.hanare.common.TrimmedSize;
 import app.hanare.points.PointAmount;
 import app.hanare.points.PointDtos.ContributionDto;
 import app.hanare.points.PointDtos.EvidenceItem;
@@ -27,15 +28,16 @@ public final class HelpDtos {
 
 	// ------------------------------------------------------------------------------------------------ request
 
+	/** {@code deadline}: chỉ dùng khi hạn của task đã qua mà kỳ còn mở — TL chốt deadline xử lý tiếp (L2-6). */
 	public record CreateHelpRequestRequest(@NotNull UUID taskId, @NotNull UUID beneficiaryId, UUID supportRequestId,
-			@NotNull @Size(min = 3, max = 120) String title, @NotNull @Size(min = 10, max = 2000) String description,
+			@NotNull @TrimmedSize(min = 3, max = 120) String title, @NotNull @TrimmedSize(min = 10, max = 2000) String description,
 			@Size(max = 4000) String expectedOutput, Integer estimatedEffortMinutes, @Size(max = 1000) String skillNotes,
-			@NotNull Boolean privacyChecked) {
+			@NotNull Boolean privacyChecked, Instant deadline) {
 	}
 
-	public record UpdateHelpRequestRequest(@Size(min = 3, max = 120) String title,
-			@Size(min = 10, max = 2000) String description, @Size(max = 4000) String expectedOutput,
-			Integer estimatedEffortMinutes, @Size(max = 1000) String skillNotes, @NotNull Long version) {
+	public record UpdateHelpRequestRequest(@TrimmedSize(min = 3, max = 120) String title,
+			@TrimmedSize(min = 10, max = 2000) String description, @Size(max = 4000) String expectedOutput,
+			Integer estimatedEffortMinutes, @Size(max = 1000) String skillNotes, @NotNull Long version, Instant deadline) {
 	}
 
 	public record CancelHelpRequestRequest(@Size(max = 1000) String reason, @NotNull Long version) {
@@ -51,18 +53,18 @@ public final class HelpDtos {
 	public record AcceptOfferRequest(@NotNull UUID offerId, @NotNull Long version) {
 	}
 
-	public record SubmitSupportResultRequest(@NotNull @Size(min = 10, max = 1000) String resultNote,
+	public record SubmitSupportResultRequest(@NotNull @TrimmedSize(min = 10, max = 1000) String resultNote,
 			@Valid List<EvidenceInput> evidence, Integer actualMinutes) {
 	}
 
 	public record EvidenceInput(String type, @NotBlank @Size(max = 2048) String url, @Size(max = 200) String label) {
 	}
 
-	public record ReportUnableRequest(@NotNull @Size(min = 5, max = 1000) String reason, @NotNull Long version) {
+	public record ReportUnableRequest(@NotNull @TrimmedSize(min = 5, max = 1000) String reason, @NotNull Long version) {
 	}
 
 	public record ResolveDiscussionRequest(@NotNull SupportWorkResolution resolution,
-			@NotNull @Size(min = 5, max = 1000) String note, @NotNull Long version) {
+			@NotNull @TrimmedSize(min = 5, max = 1000) String note, @NotNull Long version) {
 	}
 
 	// ------------------------------------------------------------------------------------------------ response
@@ -91,7 +93,7 @@ public final class HelpDtos {
 			String myRoleInRequest, String myOfferStatus, UUID workId, Instant createdAt, String description,
 			String skillNotes, UUID supportRequestId, UserRef resultApprover, SupportOfferDto myOffer,
 			List<SupportOfferDto> offers, SupportWorkSummary work, PointImpact myImpact, String pointExplanation,
-			List<String> allowedActions, long version) {
+			ReasonRef offerBlockedReason, ReasonRef acceptBlockedReason, List<String> allowedActions, long version) {
 	}
 
 	public record SupportSubmissionDto(UUID id, UUID workId, int revisionNo, String resultNote, List<EvidenceItem> evidence,
@@ -109,7 +111,8 @@ public final class HelpDtos {
 			String difficultySnapshot, String pointLabel, UUID roundId, List<SupportSubmissionDto> submissions,
 			List<SupportTimelineEvent> timeline, ContributionDto contribution, UUID latestTaskSubmissionId,
 			Instant cutoffAt, boolean canSubmit, ReasonRef cannotSubmitReason, boolean canReviewNow,
-			UUID successorHelpRequestId, List<String> allowedActions, long version) {
+			UUID successorHelpRequestId, UUID helperSupportRequestId, Instant currentDeadline, List<String> allowedActions,
+			long version) {
 	}
 
 	public record AcceptOfferResponse(HelpRequestDetail helpRequest, SupportWorkDto work, TaskSummaryView task,

@@ -15,7 +15,8 @@ function SubmissionView({ submission }: { submission: TaskSubmission }) {
         <h3 className={styles.subTitle}>{t('taskDetail.results.no', { no: submission.submissionNo })}</h3>
         <div className={styles.chipRow}>
           <StatusChip tone={submission.isOnTime ? 'success' : 'warning'} size="sm" label={submission.isOnTime ? t('taskDetail.results.onTime') : t('taskDetail.results.late')} />
-          {submission.isReviewTarget ? <StatusChip tone="pending" size="sm" label={t('taskDetail.results.target')} /> : null}
+          {/* UI-06: đã có quyết định thì không còn "TL sẽ xét" */}
+          {submission.isReviewTarget && !submission.review ? <StatusChip tone="pending" size="sm" label={t('taskDetail.results.target')} /> : null}
         </div>
       </div>
       <p className={styles.muted}>
