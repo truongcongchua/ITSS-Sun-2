@@ -1,0 +1,324 @@
+[
+    {
+        "id":  "S2-A1",
+        "pass":  true,
+        "evidence":  [
+                         "FE tag [S2-A1] x5",
+                         "grep present \u0027Cần giúp đỡ\u0027 in FE/src/i18n/vi.ts"
+                     ]
+    },
+    {
+        "id":  "S2-A2",
+        "pass":  true,
+        "evidence":  [
+                         "BE SupportTest#assigneeSendsPrivateRequestAndOnlyTheLeadIsNotifiedWithoutPrivateContent",
+                         "BE SupportTest#requestIsReadableOnlyBySenderAndLeadAndNeverLeaksElsewhere",
+                         "BE tag S2_A2 x1"
+                     ]
+    },
+    {
+        "id":  "S2-A3",
+        "pass":  true,
+        "evidence":  [
+                         "BE NotificationTest#openNeverExposesAPrivateSupportRequestToOtherMembers",
+                         "BE tag S2_A3 x1"
+                     ]
+    },
+    {
+        "id":  "S2-B1",
+        "pass":  true,
+        "evidence":  [
+                         "BE tag S2_B1 x1",
+                         "FE tag [S2-B1] x1"
+                     ]
+    },
+    {
+        "id":  "S2-B2",
+        "pass":  true,
+        "evidence":  [
+                         "BE tag S2_B2 x1",
+                         "FE tag [S2-B2] x1",
+                         "grep present \u0027Quá hạn\u0027 in FE/src/i18n/vi.ts"
+                     ]
+    },
+    {
+        "id":  "S2-B3",
+        "pass":  true,
+        "evidence":  [
+                         "BE tag S2_B3 x1",
+                         "FE tag [S2-B3] x1",
+                         "grep present \u0027Cần hỗ trợ\u0027 in FE/src/i18n/vi.ts"
+                     ]
+    },
+    {
+        "id":  "S2-B4",
+        "pass":  true,
+        "evidence":  [
+                         "BE tag S2_B4 x1",
+                         "FE tag [S2-B4] x1"
+                     ]
+    },
+    {
+        "id":  "S2-B5",
+        "pass":  true,
+        "evidence":  [
+                         "BE tag S2_B5 x1",
+                         "FE tag [S2-B5] x2",
+                         "grep present \u0027Đưa lên Workspace\u0027 in FE/src/i18n/vi.ts"
+                     ]
+    },
+    {
+        "id":  "S2-C1",
+        "pass":  true,
+        "evidence":  [
+                         "BE HelpFlowTest#memberCannotPublishAndLeadInputIsValidated",
+                         "FE tag [S2-C1] x1"
+                     ]
+    },
+    {
+        "id":  "S2-C2",
+        "pass":  true,
+        "evidence":  [
+                         "BE HelpFlowTest#leadPublishesWholeTaskAtTheLockedPriceAndHoldsItWithOneReservation",
+                         "BE PointsAcceptanceTest#publishedPriceNeverChangesWhenDifficultyChangesAndReviewIsBlockedWhileTheRequestHoldsTheFund"
+                     ]
+    },
+    {
+        "id":  "S2-C3",
+        "pass":  true,
+        "evidence":  [
+                         "FE tag [S2-C3] x1"
+                     ]
+    },
+    {
+        "id":  "S2-C4",
+        "pass":  true,
+        "evidence":  [
+                         "BE HelpFlowTest#offersAreVoluntaryWithdrawableAndNeedReconfirmationAfterAnImportantEdit",
+                         "BE tag S2_C4 x1"
+                     ]
+    },
+    {
+        "id":  "S2-C5",
+        "pass":  true,
+        "evidence":  [
+                         "FE tag [S2-C5] x3",
+                         "grep absent \u0027Nhận việc ngay\u0027 in FE/src/i18n/vi.ts"
+                     ]
+    },
+    {
+        "id":  "S2-C6",
+        "pass":  true,
+        "evidence":  [
+                         "FE tag [S2-C6] x3"
+                     ]
+    },
+    {
+        "id":  "S2-C7",
+        "pass":  true,
+        "evidence":  [
+                         "BE HelpFlowTest#acceptingAnOfferHandsOverExecutorAndWholePriceInOneTransactionWithoutWritingTheLedger",
+                         "BE tag S2_C7 x1"
+                     ]
+    },
+    {
+        "id":  "S2-C8",
+        "pass":  true,
+        "evidence":  [
+                         "BE tag S2_C8 x1",
+                         "FE tag [S2-C8] x3",
+                         "grep absent \u0027S10-HelpExecution\u0027 in FE/src/app/router.tsx",
+                         "grep absent \u0027S11-Review\u0027 in FE/src/app/router.tsx",
+                         "grep absent \u0027paths\\.helpWork\u0027 in FE/src/pages/S09-HelpDetail/index.tsx"
+                     ]
+    },
+    {
+        "id":  "S2-C9",
+        "pass":  true,
+        "evidence":  [
+                         "BE HelpFlowTest#onlyUnsubmittedOrReworkTasksCanBeHandedOver",
+                         "BE HelpFlowTest#openOfferRequiresReconfirmationAfterCarryoverAndUsesTheTargetRound"
+                     ]
+    },
+    {
+        "id":  "S2-D1",
+        "pass":  true,
+        "evidence":  [
+                         "BE HelpFlowTest#helperCheckpointUsesSharedSubmissionAndHandoffInvalidatesOnlyUnsentDraftItems",
+                         "BE tag S2_D1 x4",
+                         "FE tag [S2-D1] x1"
+                     ]
+    },
+    {
+        "id":  "S2-D2",
+        "pass":  true,
+        "evidence":  [
+                         "FE tag [S2-D2] x2",
+                         "grep present \u0027Nhận làm thay\u0027 in FE/src/i18n/vi.ts"
+                     ]
+    },
+    {
+        "id":  "S2-D3",
+        "pass":  true,
+        "evidence":  [
+                         "BE HelpFlowTest#helperSubmissionThenAcceptedReviewConfirmsOneContributionAndWritesOneAward",
+                         "BE PointsAcceptanceTest#transferTakeOverApproveAllKeepsTotalAtOneHundredPercentAndUnfinishedWorkStaysBelow"
+                     ]
+    },
+    {
+        "id":  "S2-D4",
+        "pass":  true,
+        "evidence":  [
+                         "BE HelpFlowTest#revisionRequestedKeepsPriceAndAfterCarryoverHelperResubmitsWithoutANewFund",
+                         "BE tag S2_D4 x1"
+                     ]
+    },
+    {
+        "id":  "S2-D5",
+        "pass":  true,
+        "evidence":  [
+                         "BE PointsAcceptanceTest#concurrentAndRepeatedApprovalsNeverPayTheSameTaskTwice",
+                         "BE PointQueryTest#acceptedResultWritesExactlyOneAwardAndRepeatedApprovalDoesNotPayTwice"
+                     ]
+    },
+    {
+        "id":  "S2-D6",
+        "pass":  true,
+        "evidence":  [
+                         "BE HelpFlowTest#leadsOwnTaskNeedsTheIndependentApproverAsResultApprover",
+                         "BE tag S2_D6 x1"
+                     ]
+    },
+    {
+        "id":  "S2-D7",
+        "pass":  true,
+        "evidence":  [
+                         "BE PointQueryTest#meBeforeAndAfterActivationDistinguishesInitialConfirmedPendingAndPotential",
+                         "FE tag [S2-D7] x2",
+                         "grep present \u0027Chưa tính điểm — chờ nghiệm thu\u0027 in FE/src/i18n/vi.ts"
+                     ]
+    },
+    {
+        "id":  "S2-D8",
+        "pass":  true,
+        "evidence":  [
+                         "BE HelpFlowTest#helperCanReportUnableAndLeadResolvesByResumingCancellingOrReopening",
+                         "FE tag [S2-D8] x2"
+                     ]
+    },
+    {
+        "id":  "S2-D9",
+        "pass":  true,
+        "evidence":  [
+                         "BE tag S2_D9 x1"
+                     ]
+    },
+    {
+        "id":  "S2-D10",
+        "pass":  true,
+        "evidence":  [
+                         "BE tag S2_D10 x1",
+                         "doc \u0027PO-02\u0027 in docs/SOLUTION2_CONFORMANCE.md"
+                     ]
+    },
+    {
+        "id":  "S2-D11",
+        "pass":  true,
+        "evidence":  [
+                         "BE tag S2_D11 x1",
+                         "FE tag [S2-D11] x3"
+                     ]
+    },
+    {
+        "id":  "S2-D12",
+        "pass":  true,
+        "evidence":  [
+                         "BE tag S2_D12 x1"
+                     ]
+    },
+    {
+        "id":  "S2-Z1",
+        "pass":  true,
+        "evidence":  [
+                         "grep absent \u0027^- \\[ \\]\u0027 in docs/BUG_REPORT.md"
+                     ]
+    },
+    {
+        "id":  "S2-Z2",
+        "pass":  true,
+        "evidence":  [
+                         "BE JwtSecretTest#noConfigShippedInTheJarCarriesAnyNonEmptyDefaultSecret",
+                         "grep absent \u0027^\\s*-\\s*\"5432:5432\"\u0027 in docker-compose.yml"
+                     ]
+    },
+    {
+        "id":  "S2-D13",
+        "pass":  true,
+        "evidence":  [
+                         "BE NotificationTest#targetsFollowTheScreenTableOfTheContract",
+                         "FE tag [S2-D13] x4"
+                     ]
+    },
+    {
+        "id":  "S2-G1",
+        "pass":  true,
+        "evidence":  [
+                         "BE tag au01_ x2",
+                         "BE tag au02_ x1"
+                     ]
+    },
+    {
+        "id":  "S2-G2",
+        "pass":  true,
+        "evidence":  [
+                         "BE tag au04_ x2"
+                     ]
+    },
+    {
+        "id":  "S2-G3",
+        "pass":  true,
+        "evidence":  [
+                         "BE tag au03_ x3",
+                         "BE tag au08_ x2",
+                         "FE tag [R2-1] x9"
+                     ]
+    },
+    {
+        "id":  "S2-G4",
+        "pass":  true,
+        "evidence":  [
+                         "BE tag au06_ x3",
+                         "FE tag [R2-4] x4"
+                     ]
+    },
+    {
+        "id":  "S2-G5",
+        "pass":  true,
+        "evidence":  [
+                         "BE tag au18_ x1",
+                         "BE tag be06_ x1",
+                         "FE tag [R2-2] x3",
+                         "FE tag [R2-3] x1"
+                     ]
+    },
+    {
+        "id":  "S2-G6",
+        "pass":  true,
+        "evidence":  [
+                         "FE tag [UI-01] x1",
+                         "FE tag [UI-02] x1"
+                     ]
+    },
+    {
+        "id":  "S2-G7",
+        "pass":  true,
+        "evidence":  [
+                         "FE tag [UI-04] x1",
+                         "FE tag [UI-05] x1",
+                         "FE tag [UI-06] x2",
+                         "FE tag [UI-09] x1",
+                         "FE tag [T-04] x2",
+                         "grep absent \u0027text-overflow\u0027 in FE/src/components/StatusChip/StatusChip.module.css"
+                     ]
+    }
+]
