@@ -1,0 +1,8 @@
+.env
+.env.*
+!.env.example
+*.log
+FE/dist/
+FE/node_modules/
+BE/target/
+docs/source/

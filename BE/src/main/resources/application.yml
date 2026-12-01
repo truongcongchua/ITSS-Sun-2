@@ -1,0 +1,54 @@
+spring:
+  application:
+    name: hanare-be
+  mail:
+    host: ${HANARE_SMTP_HOST:localhost}
+    port: ${HANARE_SMTP_PORT:1025}
+    username: ${HANARE_SMTP_USER:}
+    password: ${HANARE_SMTP_PASSWORD:}
+    properties:
+      "[mail.smtp.auth]": ${HANARE_SMTP_AUTH:false}
+      "[mail.smtp.starttls.required]": ${HANARE_SMTP_TLS:false}
+      "[mail.smtp.starttls.enable]": ${HANARE_SMTP_TLS:false}
+      "[mail.smtp.ssl.checkserveridentity]": ${HANARE_SMTP_TLS:false}
+      "[mail.smtp.connectiontimeout]": 5000
+      "[mail.smtp.timeout]": 10000
+      "[mail.smtp.writetimeout]": 10000
+  datasource:
+    url: ${HANARE_DB_URL:jdbc:postgresql://localhost:5432/hanare}
+    username: ${HANARE_DB_USER:hanare}
+    password: ${HANARE_DB_PASSWORD:}
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+  web:
+    resources:
+      add-mappings: false
+
+server:
+  port: 8080
+  error:
+    include-message: never
+    include-stacktrace: never
+
+management:
+  health:
+    mail:
+      enabled: false
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      show-details: never
+
+hanare:
+  web-origin: ${HANARE_WEB_ORIGIN:http://localhost:5173}
+  mail-from: ${HANARE_MAIL_FROM:hanare@example.test}
+  jwt:
+    # Bắt buộc >= 32 byte; chỉ profile dev/test có giá trị mặc định.
+    secret: ${HANARE_JWT_SECRET:}
+    ttl: PT8H
+  cors:
+    allowed-origins: http://localhost:5173
