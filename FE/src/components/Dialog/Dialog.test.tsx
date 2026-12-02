@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { StrictMode, useState } from 'react'
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
@@ -97,3 +97,37 @@ describe('ConfirmDialog', () => {
     expect(onConfirm).not.toHaveBeenCalled()
   })
 })
+
+describe('Hộp thoại trong StrictMode (app chạy thật)', () => {
+  it('[UI-04] mở hộp thoại không làm ô đầu tiên bị blur (form onTouched không báo lỗi sớm); đóng vẫn trả focus về nút mở', async () => {
+    const blurred = vi.fn()
+    function Harness() {
+      const [open, setOpen] = useState(false)
+      return (
+        <>
+          <button onClick={() => setOpen(true)}>Mở</button>
+          {open ? (
+            <Modal open onClose={() => setOpen(false)} title="Gửi kết quả">
+              <input aria-label="Đường dẫn" onBlur={blurred} />
+            </Modal>
+          ) : null}
+        </>
+      )
+    }
+    const user = userEvent.setup()
+    render(
+      <StrictMode>
+        <Harness />
+      </StrictMode>,
+    )
+    const opener = screen.getByRole('button', { name: 'Mở' })
+    await user.click(opener)
+    expect(screen.getByLabelText('Đường dẫn')).toHaveFocus()
+    expect(blurred).not.toHaveBeenCalled()
+
+    await user.keyboard('{Escape}')
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(opener).toHaveFocus()
+  })
+})
+

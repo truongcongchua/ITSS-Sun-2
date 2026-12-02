@@ -70,6 +70,48 @@ const setup = (extra: ApiRoute[], data = report()) => mockApi([...extra, ['GET',
 const itemOf = (title: string) => within(screen.getByRole('heading', { name: title }).closest('li') as HTMLElement)
 
 describe('S06 — Cập nhật checkpoint', () => {
+  it('[S2-A1] mỗi task trong danh sách checkpoint tuần có nút `Cần giúp đỡ` (dẫn tới đề nghị riêng cho TL), không cần chọn mức nguy cơ trước', async () => {
+    setup([])
+    renderApp(PATH)
+    await screen.findByRole('heading', { name: 'Viết báo cáo' })
+    // task chưa chọn mức nguy cơ nào vẫn có nút; task không được phép báo khó khăn thì không có
+    expect(itemOf('Viết báo cáo').getByRole('link', { name: 'Cần giúp đỡ' })).toHaveAttribute('href', `/groups/${GROUP_ID}/tasks/task-2/difficulty`)
+    expect(itemOf('Thiết kế API').queryByRole('link', { name: 'Cần giúp đỡ' })).not.toBeInTheDocument()
+  })
+
+  it('[R2-12][S2-A1] `Cần giúp đỡ` theo đúng cờ của server cả khi kỳ đã khóa, và có ở task tồn đọng chờ chuyển kỳ', async () => {
+    setup(
+      [],
+      report({
+        canEdit: false,
+        lockReason: { code: 'CYCLE_CLOSED', message: 'Báo cáo chỉ đọc.' },
+        status: 'SUBMITTED',
+        state: 'SUBMITTED',
+        items: [openItem],
+        backlog: [
+          { taskId: 'task-9', roundId: 'round-9', title: 'Task tồn đọng', fromCycle: cycle(2), state: 'CARRYOVER_REQUIRED', message: 'Cần TL chốt lịch xử lý tiếp' },
+          { taskId: 'task-8', roundId: 'round-8', title: 'Task chờ duyệt cũ', fromCycle: cycle(2), state: 'AWAITING_REVIEW_PREVIOUS_CYCLE', message: 'Chờ TL duyệt ở kỳ trước' },
+        ],
+      }),
+    )
+    renderApp(PATH)
+    await screen.findByRole('heading', { name: 'Viết báo cáo' })
+    expect(itemOf('Viết báo cáo').getByRole('link', { name: 'Cần giúp đỡ' })).toBeInTheDocument()
+    const backlog = screen.getByRole('link', { name: 'Task tồn đọng' }).closest('li') as HTMLElement
+    expect(within(backlog).getByRole('link', { name: 'Cần giúp đỡ' })).toHaveAttribute('href', `/groups/${GROUP_ID}/tasks/task-9/difficulty`)
+    const waiting = screen.getByRole('link', { name: 'Task chờ duyệt cũ' }).closest('li') as HTMLElement
+    expect(within(waiting).queryByRole('link', { name: 'Cần giúp đỡ' })).not.toBeInTheDocument()
+  })
+
+  it('[FE-15][S2-D7] task nhận làm thay trong checkpoint tuần mang nhãn `Nhận làm thay` + `Chưa tính điểm — chờ nghiệm thu`', async () => {
+    setup([], report({ items: [submittedItem, { ...openItem, supportWorkId: 'work-1' }] }))
+    renderApp(PATH)
+    await screen.findByRole('heading', { name: 'Viết báo cáo' })
+    expect(itemOf('Viết báo cáo').getByText('Nhận làm thay')).toBeInTheDocument()
+    expect(itemOf('Viết báo cáo').getByText('Chưa tính điểm — chờ nghiệm thu')).toBeInTheDocument()
+    expect(itemOf('Thiết kế API').queryByText('Nhận làm thay')).not.toBeInTheDocument()
+  })
+
   it('nhập minh chứng và hạn dự kiến cùng kỳ, chỉ gửi một request báo cáo', async () => {
     const api = setup([['POST', `${API}/submit`, report({ state: 'SUBMITTED', version: 1 })]], report({ items: [
       { ...openItem, taskId: 'task-1', roundId: 'round-1', title: 'Thiết kế API', currentPlanRevisionId: 'plan-1', riskLevel: 'ON_TRACK', prefilled: true },
@@ -149,7 +191,7 @@ describe('S06 — Cập nhật checkpoint', () => {
 
     await user.click(screen.getByRole('button', { name: 'Xác nhận 1 task đã nộp kết quả' }))
     await user.click(itemOf('Viết báo cáo').getByRole('radio', { name: 'Cần TL hỗ trợ' }))
-    expect(itemOf('Viết báo cáo').getByRole('link', { name: 'Gửi đề nghị riêng cho TL' })).toHaveAttribute('href', `/groups/${GROUP_ID}/tasks/task-2/difficulty`)
+    expect(itemOf('Viết báo cáo').getByRole('link', { name: 'Cần giúp đỡ' })).toHaveAttribute('href', `/groups/${GROUP_ID}/tasks/task-2/difficulty`)
     await user.type(itemOf('Viết báo cáo').getByLabelText(/Tình hình \/ lý do chưa xong/), 'Kẹt DB')
     fireEvent.change(itemOf('Viết báo cáo').getByLabelText(/Ngày giờ dự kiến hoàn thành/), { target: { value: '2026-11-25' } })
     await user.click(screen.getByRole('button', { name: 'Gửi báo cáo tuần' }))

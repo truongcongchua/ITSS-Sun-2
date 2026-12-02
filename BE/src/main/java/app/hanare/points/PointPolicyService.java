@@ -3,6 +3,8 @@ package app.hanare.points;
 import app.hanare.common.ApiError;
 import app.hanare.common.ApiException;
 import app.hanare.common.DbTime;
+import app.hanare.help.HandoffService;
+import app.hanare.help.HelpNotices;
 import app.hanare.notification.NotificationEvent;
 import app.hanare.notification.NotificationService;
 import app.hanare.points.PointDtos.ActivatePointPolicyRequest;
@@ -52,8 +54,13 @@ public class PointPolicyService {
 			UUID approvedBy, Instant approvedAt, Instant createdAt) {
 	}
 
+	/** {@code assigneeId} = người phụ trách GỐC của quỹ; {@code handoff} khác null khi task đang nhờ/được làm thay. */
 	private record PlannedTask(UUID taskId, String title, String difficulty, int weight, long units, UUID planId,
-			UUID assigneeId) {
+			UUID assigneeId, Handoff handoff) {
+	}
+
+	/** Yêu cầu hỗ trợ còn hiệu lực của task ({@code workId == null} khi chưa chọn Helper). */
+	private record Handoff(UUID requestId, UUID originalId, UUID workId, UUID helperId) {
 	}
 
 	private record PlannedMember(UUID userId, UUID memberBudgetId, long initial, long reserveAfter, int weightSumAll,
@@ -73,10 +80,14 @@ public class PointPolicyService {
 	private final TaskReader tasks;
 	private final AuditWriter audit;
 	private final NotificationService notifications;
+	private final HandoffService handoffs;
+	private final HelpNotices notices;
 	private final Clock clock;
 
 	public PointPolicyService(JdbcClient jdbc, GroupAccess access, Lookups lookups, TaskReader tasks, AuditWriter audit,
-			NotificationService notifications, Clock clock) {
+			NotificationService notifications, HandoffService handoffs, HelpNotices notices, Clock clock) {
+		this.handoffs = handoffs;
+		this.notices = notices;
 		this.jdbc = jdbc;
 		this.access = access;
 		this.lookups = lookups;
@@ -170,6 +181,9 @@ public class PointPolicyService {
 						VALUES (:p, :b, :r, :c, :at)
 						""").param("p", projectId).param("b", budgetId).param("r", t.assigneeId()).param("c", lead.userId())
 						.param("at", DbTime.toDb(now)).update();
+				if (t.handoff() != null) {
+					attachHandoff(projectId, t, budgetId, lead.userId(), now);
+				}
 				funded++;
 				if (firstNewBudget == null) {
 					firstNewBudget = budgetId;
@@ -196,6 +210,50 @@ public class PointPolicyService {
 					Map.of("policyId", policyId.toString())));
 		}
 		return new ActivatePointPolicyResponse(policyDto(row), loadAllocation(projectId, row), funded);
+	}
+
+	/**
+	 * Phương án khóa SAU khi task đã lên Workspace / đã bàn giao: quỹ vẫn thuộc phần của người gốc. Yêu cầu đang mở được
+	 * gắn giá và giữ quỹ (đề nghị cũ xác nhận lại); đã có Helper thì quyền nhận chuyển cho Helper, chưa ghi điểm.
+	 */
+	private void attachHandoff(UUID projectId, PlannedTask t, UUID budgetId, UUID leadId, Instant now) {
+		Handoff h = t.handoff();
+		jdbc.sql("""
+				UPDATE help_requests SET task_point_budget_id = :b, advertised_point_units = :u, updated_at = :at,
+				       version = version + 1 WHERE id = :h
+				""").param("b", budgetId).param("u", t.units()).param("at", DbTime.toDb(now)).param("h", h.requestId()).update();
+		if (h.workId() == null) {
+			jdbc.sql("INSERT INTO task_point_reservations (budget_id, help_request_id, point_units, created_at, updated_at) VALUES (:b, :h, :u, :at, :at)")
+					.param("b", budgetId).param("h", h.requestId()).param("u", t.units()).param("at", DbTime.toDb(now)).update();
+			notices.requireReconfirmation(h.requestId());
+			return;
+		}
+		handoffs.swapAssignment(projectId, tasks.budget(t.taskId()).orElseThrow(), h.helperId(), h.requestId(), h.workId(),
+				leadId, now);
+		jdbc.sql("UPDATE support_works SET point_units_snapshot = :u, updated_at = :at, version = version + 1 WHERE id = :w")
+				.param("u", t.units()).param("at", DbTime.toDb(now)).param("w", h.workId()).update();
+	}
+
+	/** task → yêu cầu hỗ trợ còn hiệu lực (tối đa một/task). */
+	private Map<UUID, Handoff> activeHandoffs(UUID projectId) {
+		Map<UUID, Handoff> out = new HashMap<>();
+		jdbc.sql("""
+				SELECT h.task_id, h.id, h.beneficiary_id, w.id AS work_id, w.helper_id
+				  FROM help_requests h LEFT JOIN support_works w ON w.help_request_id = h.id
+				 WHERE h.project_id = :p AND h.status <> 'CANCELLED'
+				""").param("p", projectId).query((rs, i) -> {
+			out.put(rs.getObject("task_id", UUID.class), new Handoff(rs.getObject("id", UUID.class),
+					rs.getObject("beneficiary_id", UUID.class), rs.getObject("work_id", UUID.class),
+					rs.getObject("helper_id", UUID.class)));
+			return 0;
+		}).list();
+		return out;
+	}
+
+	/** Người sở hữu phần quỹ của task: người phụ trách gốc, không phải Helper đang làm thay. */
+	private static UUID ownerOf(TaskFacts f, Map<UUID, Handoff> handoffs) {
+		Handoff h = handoffs.get(f.taskId());
+		return h == null ? f.assigneeId() : h.originalId();
 	}
 
 	private ApiException issuesException(List<PolicyIssue> issues) {
@@ -246,18 +304,20 @@ public class PointPolicyService {
 		}
 		Map<UUID, Long> reserves = reserveMap(req.reserves(), displayOrder, baseline, issues);
 		Map<UUID, List<TaskFacts>> byMember = new HashMap<>();
+		Map<UUID, Handoff> handed = activeHandoffs(projectId);
 		for (TaskFacts f : tasks.allFacts(projectId)) {
 			if (!f.hasEffectivePlan() || f.difficulty() == null) {
 				issues.add(new PolicyIssue("POLICY_TASKS_NOT_APPROVED",
 						"Task \"" + f.title() + "\" chưa có kế hoạch được duyệt hoặc thiếu độ khó.", f.taskId(), f.assigneeId()));
 				continue;
 			}
-			if (!valid.contains(f.assigneeId())) {
+			UUID owner = ownerOf(f, handed);
+			if (!valid.contains(owner)) {
 				issues.add(new PolicyIssue("POINT_POLICY_INVALID",
-						"Task \"" + f.title() + "\" thuộc người không nằm trong phương án điểm.", f.taskId(), f.assigneeId()));
+						"Task \"" + f.title() + "\" thuộc người không nằm trong phương án điểm.", f.taskId(), owner));
 				continue;
 			}
-			byMember.computeIfAbsent(f.assigneeId(), k -> new ArrayList<>()).add(f);
+			byMember.computeIfAbsent(owner, k -> new ArrayList<>()).add(f);
 		}
 		PolicyRow defaults = new PolicyRow(null, nextVersionNo(projectId), "DRAFT", 1, 2, 3, displayOrder.size(), null, null,
 				null);
@@ -266,7 +326,7 @@ public class PointPolicyService {
 			long b = baseline.get(uid);
 			long r = reserves.getOrDefault(uid, 0L);
 			List<TaskFacts> mine = byMember.getOrDefault(uid, List.of());
-			members.add(priceInitial(uid, b, r, mine, defaults, issues));
+			members.add(priceInitial(uid, b, r, mine, defaults, issues, handed));
 		}
 		return new Plan("INITIAL", defaults.versionNo(), null, displayOrder.size(), members, issues);
 	}
@@ -290,29 +350,32 @@ public class PointPolicyService {
 		Set<UUID> priced = new HashSet<>(jdbc.sql("SELECT task_id FROM task_point_budgets WHERE project_id = :p")
 				.param("p", projectId).query(UUID.class).list());
 		Map<UUID, List<TaskFacts>> fresh = new HashMap<>();
+		Map<UUID, Handoff> handed = activeHandoffs(projectId);
 		for (TaskFacts f : tasks.allFacts(projectId)) {
 			if (priced.contains(f.taskId()) || !f.hasEffectivePlan() || f.difficulty() == null
 					|| "ACCEPTED".equals(f.roundState())) {
 				continue;
 			}
-			if (!memberIds.contains(f.assigneeId())) {
+			UUID owner = ownerOf(f, handed);
+			if (!memberIds.contains(owner)) {
 				issues.add(new PolicyIssue("POINT_POLICY_INVALID",
 						"Task \"" + f.title() + "\" thuộc người chưa có phần quỹ trong phương án điểm hiện hành.", f.taskId(),
-						f.assigneeId()));
+						owner));
 				continue;
 			}
-			fresh.computeIfAbsent(f.assigneeId(), k -> new ArrayList<>()).add(f);
+			fresh.computeIfAbsent(owner, k -> new ArrayList<>()).add(f);
 		}
 		List<PlannedMember> members = new ArrayList<>();
 		for (MemberBudgetRow mb : budgets) {
 			List<AllocationTask> existing = existingTasks(mb.id());
 			members.add(priceAdditional(mb, keep.getOrDefault(mb.memberId(), 0L), existing,
-					fresh.getOrDefault(mb.memberId(), List.of()), active, issues));
+					fresh.getOrDefault(mb.memberId(), List.of()), active, issues, handed));
 		}
 		return new Plan("ADDITIONAL", active.versionNo(), active, active.memberCount(), members, issues);
 	}
 
-	private PlannedMember priceInitial(UUID uid, long b, long r, List<TaskFacts> mine, PolicyRow w, List<PolicyIssue> issues) {
+	private PlannedMember priceInitial(UUID uid, long b, long r, List<TaskFacts> mine, PolicyRow w, List<PolicyIssue> issues,
+			Map<UUID, Handoff> handed) {
 		List<String> warnings = new ArrayList<>();
 		if (mine.isEmpty()) {
 			warnings.add("W_i = 0: giữ B_i làm quỹ chưa phân bổ");
@@ -324,13 +387,13 @@ public class PointPolicyService {
 					"Phần dự phòng của " + lookups.userName(uid) + " chiếm toàn bộ quỹ, không còn quỹ để định giá task.", null, uid));
 			return new PlannedMember(uid, null, b, b, 0, List.of(), List.of(), warnings);
 		}
-		List<PlannedTask> fresh = allocateTasks(uid, pool, mine, w, issues);
+		List<PlannedTask> fresh = allocateTasks(uid, pool, mine, w, issues, handed);
 		int weightSum = fresh.stream().mapToInt(PlannedTask::weight).sum();
 		return new PlannedMember(uid, null, b, r, weightSum, List.of(), fresh, warnings);
 	}
 
 	private PlannedMember priceAdditional(MemberBudgetRow mb, long keep, List<AllocationTask> existing, List<TaskFacts> mine,
-			PolicyRow w, List<PolicyIssue> issues) {
+			PolicyRow w, List<PolicyIssue> issues, Map<UUID, Handoff> handed) {
 		if (mine.isEmpty()) {
 			return new PlannedMember(mb.memberId(), mb.id(), mb.initial(), mb.reserve(), mb.weightSum(), existing, List.of(),
 					List.of());
@@ -342,14 +405,15 @@ public class PointPolicyService {
 			return new PlannedMember(mb.memberId(), mb.id(), mb.initial(), mb.reserve(), mb.weightSum(), existing, List.of(),
 					List.of());
 		}
-		List<PlannedTask> fresh = allocateTasks(mb.memberId(), pool, mine, w, issues);
+		List<PlannedTask> fresh = allocateTasks(mb.memberId(), pool, mine, w, issues, handed);
 		long spent = fresh.stream().mapToLong(PlannedTask::units).sum();
 		return new PlannedMember(mb.memberId(), mb.id(), mb.initial(), mb.reserve() - spent, mb.weightSum(), existing, fresh,
 				List.of());
 	}
 
 	/** P_t = pool × w / W bằng phần dư lớn nhất trên cả giỏ (tie-break id task). */
-	private List<PlannedTask> allocateTasks(UUID uid, long pool, List<TaskFacts> mine, PolicyRow w, List<PolicyIssue> issues) {
+	private List<PlannedTask> allocateTasks(UUID uid, long pool, List<TaskFacts> mine, PolicyRow w, List<PolicyIssue> issues,
+			Map<UUID, Handoff> handed) {
 		long[] weights = new long[mine.size()];
 		List<UUID> ids = new ArrayList<>();
 		for (int i = 0; i < mine.size(); i++) {
@@ -365,7 +429,7 @@ public class PointPolicyService {
 						"Quỹ của " + lookups.userName(uid) + " quá nhỏ để định giá task \"" + f.title() + "\".", f.taskId(), uid));
 			}
 			out.add(new PlannedTask(f.taskId(), f.title(), f.difficulty(), (int) weights[i], units[i], f.effectivePlanId(),
-					f.assigneeId()));
+					uid, handed.get(f.taskId())));
 		}
 		return out;
 	}

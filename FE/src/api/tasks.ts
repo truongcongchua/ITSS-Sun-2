@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
+import { useMutation, useQueries, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { api } from './client'
 import { dashboardKeyPrefix } from './dashboard'
 import { useIdempotentMutation } from './idempotentMutation'
@@ -56,6 +56,8 @@ export function invalidateTaskData(queryClient: QueryClient, groupId: string, ta
 	if (!taskId) void queryClient.invalidateQueries({ queryKey: taskKeys.all })
 	void queryClient.invalidateQueries({ queryKey: ['checkpoint-report', groupId] })
 	void queryClient.invalidateQueries({ queryKey: ['support-work'] })
+	// Duyệt kết quả/chuyển kỳ đổi cả yêu cầu trên Workspace (COMPLETED, cần sửa, deadline mới).
+	void queryClient.invalidateQueries({ queryKey: ['help'] })
 	void queryClient.invalidateQueries({ queryKey: ['points'] })
   if (taskId) void queryClient.invalidateQueries({ queryKey: taskKeys.detail(taskId) })
   if (taskId) void queryClient.invalidateQueries({ queryKey: taskKeys.historyAll(taskId) })
@@ -76,6 +78,20 @@ export function useTasks(groupId: string, query: ListTasksQuery) {
     staleTime: 15_000,
   })
 }
+
+/** Tải `pageCount` trang đầu của cùng một truy vấn (dùng khi cần nhiều hơn một trang, ví dụ chọn task ở form đăng). */
+export function useTaskPages(groupId: string, query: ListTasksQuery, pageCount: number) {
+  return useQueries({
+    queries: Array.from({ length: pageCount }, (_, page) => ({
+      queryKey: taskKeys.list(groupId, { ...query, page }),
+      queryFn: ({ signal }: { signal: AbortSignal }) =>
+        api.get<Page<TaskSummary>>(`/groups/${enc(groupId)}/tasks`, { signal, query: { ...query, page } }),
+      enabled: !!groupId,
+      staleTime: 15_000,
+    })),
+  })
+}
+
 
 /** S05: chi tiết task (phiên bản kế hoạch, vòng, lần nộp, `allowedActions`). */
 export function useTask(taskId: string, roundId?: string | null) {

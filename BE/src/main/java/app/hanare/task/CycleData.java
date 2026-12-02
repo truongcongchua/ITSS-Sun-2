@@ -274,6 +274,16 @@ public class CycleData {
 		boolean completedLate = "ACCEPTED".equals(c.round().state()) && c.sub() != null && c.sub().planDeadline() != null
 				&& c.sub().submittedAt().isAfter(c.sub().planDeadline());
 		ReportItem it = reports.item(r.assigneeId(), r.roundId());
+		// §5 L3: hàng đợi duyệt phải nhận ra task "Nhận làm thay" mà không gọi thêm chi tiết task
+		UUID original = c.originalAssignee();
+		boolean takeover = original != null && current != null && !original.equals(current);
+		Long units = jdbc.sql("SELECT point_units FROM task_point_budgets WHERE task_id = :t AND state = 'FUNDED'")
+				.param("t", r.taskId()).query(Long.class).optional().orElse(null);
+		UUID supportWork = !takeover ? null : jdbc.sql("""
+				SELECT w.id FROM support_works w JOIN help_requests h ON h.id = w.help_request_id
+				 WHERE h.task_id = :t AND w.helper_id = :u
+				 ORDER BY w.created_at DESC, (SELECT MIN(e.seq) FROM support_work_events e WHERE e.work_id = w.id) DESC LIMIT 1
+				""").param("t", r.taskId()).param("u", current).query(UUID.class).optional().orElse(null);
 		Map<String, Object> carry = J.o("required", e.needsCarryover(), "reason", e.carryoverReason(), "targetRoundId", targetRound(r.roundId()));
 		Map<String, Object> review = rev == null ? null : J.o("decision", rev.decision(), "reviewer", s.user(rev.reviewerId()),
 				"reviewedAt", rev.reviewedAt(), "issueDescription", rev.issue());
@@ -286,7 +296,9 @@ public class CycleData {
 				"completedLate", completedLate, "reported", it != null, "declaredResult", it == null ? null : it.declared(),
 				"riskLevel", it == null ? null : it.riskLevel(), "reportNote", showNote && it != null ? it.note() : null,
 				"expectedCompletionAt", showNote && it != null ? it.expectedAt() : null,
-				"carryover", carry));
+				"carryover", carry, "originalAssignee", s.user(original), "currentExecutor", s.user(current),
+				"points", units == null ? null : J.amount(units), "takeover", takeover,
+				"takeoverLabel", takeover ? "Nhận làm thay" : null, "supportWorkId", supportWork));
 		return m;
 	}
 

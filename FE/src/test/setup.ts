@@ -1,6 +1,9 @@
 import '@testing-library/jest-dom/vitest'
-import { cleanup } from '@testing-library/react'
+import { cleanup, configure } from '@testing-library/react'
 import { afterEach } from 'vitest'
+
+// Màn hình nạp lười + nhiều file chạy song song: 1 giây mặc định của findBy/waitFor làm test đỏ ngẫu nhiên.
+configure({ asyncUtilTimeout: 4000 })
 
 afterEach(() => {
   cleanup()
