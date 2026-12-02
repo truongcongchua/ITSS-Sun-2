@@ -1148,6 +1148,8 @@ export interface DashboardResponse {
   myActions: ActionItem[];
   /** 2–5 task sắp tới của tôi. */
   myTasks: TaskSummary[];
+  /** Task thuộc kỳ đang xem, dựng từ snapshot/vòng xử lý của kỳ. */
+  cycleTasks: CycleTaskRow[];
   nextCheckpoint: NextCheckpointCard | null;
   memberProgress: MemberProgress[];
   /** null với Member. */

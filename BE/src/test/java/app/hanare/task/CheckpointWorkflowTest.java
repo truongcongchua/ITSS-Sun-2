@@ -143,6 +143,8 @@ class CheckpointWorkflowTest extends B1Base {
 	}
 	@Test void cutoffIsInclusiveAndReviewFreezesBeforeTheJobRuns() throws Exception {
 		World w=world(); Task task=approvedTask(w,w.a(),"Deadline trùng cutoff","EASY",w.c1().closesAt());
+		MvcResult report=GET(report(w),w.a(),200);
+		assertThat((String)at(report,"$.items[0].taskId")).isEqualTo(task.taskId().toString());
 		clock.set(w.c1().closesAt());
 		assertThat(job.runOnce(clock.instant()).closed()).isZero();
 		MvcResult submitted=submitResult(task,w.a(),201);

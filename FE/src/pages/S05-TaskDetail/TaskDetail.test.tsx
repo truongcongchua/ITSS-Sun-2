@@ -283,6 +283,12 @@ describe('S05 — Member gửi kết quả', () => {
 
     await user.click(await screen.findByRole('button', { name: 'Gửi kết quả' }))
     const dialog = await screen.findByRole('dialog', { name: 'Gửi kết quả' })
+    expect(within(dialog).getByRole('heading', { name: 'Thiết kế API' })).toBeInTheDocument()
+    expect(within(dialog).getByText('API cho module nhóm và task')).toBeInTheDocument()
+    expect(within(dialog).getByText('OpenAPI + 12 endpoint chạy được')).toBeInTheDocument()
+    expect(within(dialog).getByText('20/11/2026, 20:00')).toBeInTheDocument()
+    expect(within(dialog).getByText(/có thể nộp trước deadline/i)).toBeInTheDocument()
+    expect(within(dialog).getByText(/SUBMITTED.*chưa phải Hoàn thành/)).toBeInTheDocument()
     await user.type(within(dialog).getByLabelText(/^Đường dẫn minh chứng 1/), 'http://khong-bao-mat.example')
     await user.click(within(dialog).getByRole('button', { name: 'Gửi kết quả' }))
     expect(await within(dialog).findByText(/Hãy nhập đường dẫn bắt đầu bằng https/)).toBeInTheDocument()
@@ -296,9 +302,11 @@ describe('S05 — Member gửi kết quả', () => {
     await user.dblClick(within(dialog).getByRole('button', { name: 'Gửi kết quả' }))
 
     const cheer = await screen.findByRole('dialog', { name: 'Kết quả đã gửi, chờ xác nhận' })
+    expect(within(cheer).getByText('Đã nộp — chờ TL duyệt')).toBeInTheDocument()
+    expect(within(cheer).getByText(/Task chưa hoàn thành/)).toBeInTheDocument()
     expect(within(cheer).getByText(/Bản nộp đúng hạn/)).toBeInTheDocument()
     expect(within(cheer).getByText('Điểm chỉ được ghi sau khi TL chấp nhận kết quả.')).toBeInTheDocument()
-    expect(within(cheer).queryByText(/đã cộng điểm|hoàn thành/i)).not.toBeInTheDocument()
+    expect(within(cheer).queryByText(/đã cộng điểm/i)).not.toBeInTheDocument()
     expect(within(cheer).getByText(/(Làm tốt lắm|Cảm ơn bạn|Một bước nhỏ|Cố lên)/)).toBeInTheDocument()
 
     const posts = api.writes('POST', '/task-rounds/round-1/submissions')

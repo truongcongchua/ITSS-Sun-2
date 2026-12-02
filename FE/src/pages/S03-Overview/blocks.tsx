@@ -6,12 +6,14 @@ import type {
   ActivityItem,
   DashboardPoints,
   DashboardResponse,
+  CycleTaskRow,
+  CycleRef,
   HelpRequestCard as HelpCardData,
   NextCheckpointCard,
   SharedRiskCard,
   TaskSummary,
 } from '@/api/types'
-import { TaskAction } from '@/api/types'
+import { TaskAction, TaskStatus, TaskTimeliness } from '@/api/types'
 import { paths } from '@/app/routes'
 import {
   ButtonLink,
@@ -163,6 +165,95 @@ export function MyTasksBlock({
             </li>
           ))}
         </ul>
+      )}
+    </Section>
+  )
+}
+
+function cycleTaskPriority(row: CycleTaskRow): number {
+  if (
+    row.carryover.required ||
+    row.taskStatus === TaskStatus.FIX_REQUIRED ||
+    row.taskStatus === TaskStatus.UPDATE_REQUIRED ||
+    row.timeliness === TaskTimeliness.OVERDUE_NO_RESULT ||
+    row.timeliness === TaskTimeliness.NEEDS_REWORK
+  ) {
+    return 0
+  }
+  if (
+    row.taskStatus === TaskStatus.SUBMITTED ||
+    row.timeliness === TaskTimeliness.ON_TIME_PENDING_REVIEW ||
+    row.timeliness === TaskTimeliness.LATE_PENDING_REVIEW
+  ) {
+    return 1
+  }
+  return row.taskStatus === TaskStatus.DONE ? 2 : 3
+}
+
+function CycleTaskItem({ groupId, row }: { groupId: string; row: CycleTaskRow }) {
+  const t = useT()
+  const f = useFormatters()
+  const chip = useStatusChip()
+  const href = `${paths.task(groupId, row.taskId)}?roundId=${encodeURIComponent(row.roundId)}`
+  const execution = chip('task', row.taskStatus)
+  const timeliness = chip('timeliness', row.timeliness)
+
+  return (
+    <li className={styles.cycleTaskItem}>
+      <div className={styles.cycleTaskHead}>
+        <Link to={href} className={styles.actionLink}>{row.title}</Link>
+        <div className={styles.chipRow}>
+          <StatusChip tone={execution.tone} size="sm" label={execution.label} />
+          <StatusChip tone={timeliness.tone} size="sm" label={row.timelinessLabel || timeliness.label} />
+          {row.carryover.required ? (
+            <StatusChip tone="warning" size="sm" label={t('tasks.card.carryover')} />
+          ) : null}
+        </div>
+      </div>
+      <p className={styles.muted}>
+        {row.assignee.name} · {t('fields.deadline')}: <time dateTime={row.deadline}>{f.dateTime(row.deadline)}</time>
+        {row.handedOverTo ? ` · ${t('tasks.card.takeover', { name: row.assignee.name })} (${row.handedOverTo.name})` : ''}
+      </p>
+      {row.review?.issueDescription ? <p>{row.review.issueDescription}</p> : null}
+      {row.reportNote ? <p className={styles.muted}>{t('overview.memberNote', { note: row.reportNote })}</p> : null}
+    </li>
+  )
+}
+
+/** Task trong kỳ checkpoint, ưu tiên tồn đọng/cần sửa trước việc chờ nghiệm thu và task đã DONE. */
+export function CycleTasksBlock({
+  groupId,
+  cycle,
+  tasks,
+}: {
+  groupId: string
+  cycle: CycleRef
+  tasks: CycleTaskRow[]
+}) {
+  const t = useT()
+  const groups = [
+    { key: 'priority', title: t('overview.cycleTasksPriority'), items: tasks.filter((row) => cycleTaskPriority(row) === 0) },
+    { key: 'awaiting', title: t('overview.cycleTasksAwaiting'), items: tasks.filter((row) => cycleTaskPriority(row) === 1) },
+    { key: 'done', title: t('overview.cycleTasksDone'), items: tasks.filter((row) => cycleTaskPriority(row) === 2) },
+    { key: 'other', title: t('overview.cycleTasksOther'), items: tasks.filter((row) => cycleTaskPriority(row) === 3) },
+  ]
+
+  return (
+    <Section id="ov-cycle-tasks" title={t('overview.cycleTasksTitle')}>
+      <p className={styles.muted}>{t('overview.cycleTasksDescription', { label: cycle.label, count: tasks.length })}</p>
+      {tasks.length === 0 ? (
+        <EmptyState compact headingLevel={3} icon="tasks" title={t('overview.cycleTasksEmpty')} />
+      ) : (
+        groups.filter((group) => group.items.length > 0).map((group) => (
+          <div key={group.key} className={styles.cycleTaskGroup}>
+            <h3 className={styles.subTitle}>{t('overview.cycleTasksGroup', { title: group.title, count: group.items.length })}</h3>
+            <ul className={styles.stack}>
+              {[...group.items]
+                .sort((a, b) => a.deadline.localeCompare(b.deadline))
+                .map((row) => <CycleTaskItem key={`${row.taskId}-${row.roundId}`} groupId={groupId} row={row} />)}
+            </ul>
+          </div>
+        ))
       )}
     </Section>
   )

@@ -6,7 +6,7 @@ Mục tiêu: dựng sản phẩm chạy được theo `G:\ITSS\HANARE_UXUI_Scree
 ```
 G:\ITSS
 ├─ HANARE_UXUI_Screen_Spec.md      (spec, KHÔNG sửa)
-├─ BE\                              Spring Boot 4.1.2, Java 21 target, Maven Wrapper (mvnw) — package gốc app.hanare
+├─ BE\                              Spring Boot 4.1.2, Java 25 target, Maven Wrapper (mvnw) — package gốc app.hanare
 ├─ FE\                              React + TypeScript + Vite
 ├─ docs\                            BUILD_BRIEF.md, API_CONTRACT.md, api-types.ts, RESEARCH.md, SPEC_ISSUES.md
 │  └─ source\                       Dữ liệu gốc lấy từ Google Sheet "MVP資料_火2_ハナレ" (xlsx + text từng tab, JP/VN)
@@ -15,7 +15,7 @@ G:\ITSS
 ```
 
 ## Quyết định kỹ thuật đã chốt (không đổi nếu không có lý do mạnh)
-- **BE:** Spring Boot 4.1.2 (Spring Framework 7, Jackson 3, Security 7). Máy KHÔNG có `mvn` → luôn dùng `BE\mvnw.cmd` (Windows) / `./mvnw`. JDK cài sẵn là 26, build target 21.
+- **BE:** Spring Boot 4.1.2 (Spring Framework 7, Jackson 3, Security 7). Máy KHÔNG có `mvn` → luôn dùng `BE\mvnw.cmd` (Windows) / `./mvnw`. Build target Java 25.
 - **Truy cập DB:** `JdbcClient` + SQL tường minh + `record`. **Không dùng JPA/Hibernate, không Lombok.** Transaction bằng `@Transactional`. Các thao tác ghi nhạy cảm (duyệt, ghi điểm, chuyển vòng) phải idempotent và khóa dòng bằng `SELECT … FOR UPDATE` khi cần.
 - **DB:** PostgreSQL, quản lý bằng **Flyway** (`BE/src/main/resources/db/migration`, `V<n>__*.sql`). Enum dùng `varchar + CHECK` (không dùng PG enum). Thời gian lưu `timestamptz` (UTC); hiển thị theo múi giờ nhóm. Điểm: **số nguyên đơn vị `bigint` (`point_units`) đúng như spec 12.8** (`total_units = 1_000_000` ↔ 100%, 1 đơn vị = 0,0001 điểm %). API trả `pointUnits` (số nguyên) + `percentLabel` (chuỗi đã định dạng, vd. "10,0000") — FE không tự chia/làm tròn. Làm tròn chia quỹ bằng phương pháp phần dư lớn nhất (xem `docs/RESEARCH.md` mục D).
 - **Test:** JUnit 5 + `io.zonky.test:embedded-postgres` (máy không chạy Docker daemon). `docker-compose.yml` chỉ để người dùng chạy PG thật.
@@ -70,7 +70,7 @@ Hợp đồng đầy đủ: `docs/API_CONTRACT.md` (84 endpoint) + `docs/api-typ
 4. Kiểm chứng bằng cách chạy thật (build/test) trước khi báo xong; **không báo "xong" nếu chưa chạy hoặc test đỏ** — nói thẳng phần nào chưa chạy được.
 5. Không `git init`, không commit (thư mục không phải repo).
 6. Báo cáo cuối **≤ 200 từ**: file/gói đã tạo, quyết định lệch brief (nếu có), việc còn dở/rủi ro. Không dán lại code.
-7. Cài thư viện: chỉ thêm khi cần, ghi phiên bản; ưu tiên bản ổn định mới nhất đang tương thích với JDK 21+/Boot 4.1 hoặc React 19.
+7. Cài thư viện: chỉ thêm khi cần, ghi phiên bản; ưu tiên bản ổn định mới nhất đang tương thích với JDK 25+/Boot 4.1 hoặc React 19.
 
 ## Bản đồ spec (số dòng trong `HANARE_UXUI_Screen_Spec.md`)
 0 Tóm tắt/quy tắc nghiệp vụ 13–144 · 1 Màn hình & điều hướng 146–231 · 2 Layout/design tokens/component 233–290 · 3 Đặc tả S00–S13 292–673 (S00 294, S01 315, S02 338, S03 356, S04 385, S05 403, S06 425, S07 441, S08 451, S09 484, S10 516, S11 545, S12 593, S13 629) · 4 User flow 675–756 · 5 Ma trận chuyển màn hình 757–797 · 6 Trạng thái nghiệp vụ 798–873 · 7 Thông báo/UX writing 874–911 · 8 Phi chức năng 912–941 · 9 Figma (bỏ qua) 942–1008 · 10 MVP 1009–1021 · 12 DB & API 1038–1367 (12.8 điểm 1211–1327, 12.9 migration/API 1328–1367) · 12.10 nghiệm thu 1368–1390 · 13 quyết định 1393–1414.

@@ -122,6 +122,9 @@ public class DashboardService {
 		m.put("cycle", s.cycleDto(cy));
 		m.put("previousCycleId", cy.previousCycleId());
 		m.put("nextCycleId", s.next(cy).map(CycleRow::id).orElse(null));
+		m.put("cycleTasks", rows.stream()
+				.map(r -> data.taskRow(s, cy, r, rep, gm.isLeader() || me.equals(r.assigneeId())))
+				.toList());
 		m.put("myActions", myActions(s, cy, v, all, x, rows, rep));
 		Instant displayAt = s.now().isAfter(cy.closesAt()) ? cy.closesAt() : s.now();
 		List<Ctx> candidates = s.now().isAfter(cy.closesAt()) ? rows.stream().map(Row::ctx).toList() : new ArrayList<>(all.values());
