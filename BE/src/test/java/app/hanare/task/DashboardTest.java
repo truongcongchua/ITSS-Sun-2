@@ -88,6 +88,8 @@ class DashboardTest extends B1Base {
 		MvcResult before = GET(dash(w) + "?cycleId=" + w.c1().id(), w.b(), 200);
 		assertThat((String) at(before, "$.cycle.phase")).isEqualTo("AWAITING_LEAD_REVIEW");
 		assertThat(color(before, w.c(), "reasonCode")).isEqualTo("ALL_SUBMITTED_PENDING_REVIEW");
+		List<String> beforeTaskStatus = at(before, "$.cycleTasks[?(@.title=='Task C1')].taskStatus");
+		assertThat(beforeTaskStatus).containsExactly("SUBMITTED");
 		// sau cutoff, đủ 3 task của A đều "không có kết quả"; D có 1 task đến hạn lúc 20/11 13:00Z và không nộp -> trễ 1 (vàng)
 		assertThat(color(before, w.d(), "color")).isEqualTo("YELLOW");
 		UUID subC = jdbc.sql("SELECT s.id FROM task_submissions s JOIN task_review_rounds r ON r.id = s.round_id JOIN task_plan_revisions p ON p.id = r.effective_plan_id WHERE p.title = 'Task C1'")
@@ -97,6 +99,8 @@ class DashboardTest extends B1Base {
 		MvcResult after = GET(dash(w) + "?cycleId=" + w.c1().id(), w.b(), 200);
 		assertThat(color(after, w.c(), "reasonCode")).isEqualTo("ALL_ACCEPTED");
 		assertThat(color(after, w.c(), "statusLabel")).isEqualTo("Đã xác nhận hoàn thành");
+		List<String> afterTaskStatus = at(after, "$.cycleTasks[?(@.title=='Task C1')].taskStatus");
+		assertThat(afterTaskStatus).containsExactly("DONE");
 		List<Boolean> prov = at(after, "$.memberProgress[?(@.member.userId=='" + w.c().id() + "')].evaluation.provisional");
 		assertThat(prov).containsExactly(false);
 		// ảnh chụp tại giờ chốt vẫn là "chờ duyệt"
@@ -125,6 +129,8 @@ class DashboardTest extends B1Base {
 		assertThat((String) at(m, "$.nextCycleId")).isEqualTo(w.c2().id().toString());
 		assertThat((Object) at(m, "$.previousCycleId")).isNull();
 		assertThat((Integer) at(m, "$.memberProgress.length()")).isEqualTo(5);
+		assertThat((Integer) at(m, "$.cycleTasks.length()")).isEqualTo(1);
+		assertThat((String) at(m, "$.cycleTasks[0].taskId")).isEqualTo(pending.taskId().toString());
 		assertThat((String) at(m, "$.memberProgress[0].role")).isEqualTo("LEAD"); // TL đứng đầu
 		List<String> kinds = at(m, "$.myActions[*].kind");
 		assertThat(kinds).contains("COMPLETE_PLAN");

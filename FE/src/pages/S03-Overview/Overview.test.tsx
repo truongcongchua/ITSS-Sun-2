@@ -31,6 +31,7 @@ describe('S03 — Tổng quan nhóm (Member)', () => {
     expect(order).toEqual([
       'Việc cần làm của bạn',
       'Công việc của tôi',
+      'Task thuộc kỳ checkpoint',
       'Checkpoint tiếp theo',
       'Tiến độ thành viên',
       'Việc có thể ảnh hưởng kế hoạch',
@@ -40,6 +41,55 @@ describe('S03 — Tổng quan nhóm (Member)', () => {
     ])
     // Member không thấy khu của TL
     expect(screen.queryByText('Dành cho trưởng nhóm')).not.toBeInTheDocument()
+  })
+
+  it('hiển thị task của kỳ theo thứ tự cần xử lý, chờ nghiệm thu, DONE; task mở đúng vòng và trạng thái theo server', async () => {
+    const cycleTask = (overrides: Partial<CycleTaskRow> = {}): CycleTaskRow => ({
+      taskId: 'task-open',
+      roundId: 'round-open',
+      roundNo: 1,
+      title: 'Task đang làm',
+      assignee: AN,
+      handedOverTo: null,
+      deadline: '2026-11-20T13:00:00Z',
+      difficulty: 'MEDIUM',
+      taskStatus: 'IN_PROGRESS',
+      timeliness: 'NOT_DUE',
+      timelinessLabel: 'Chưa đến hạn',
+      isLate: false,
+      submittedAt: null,
+      review: null,
+      completedAt: null,
+      acceptedAt: null,
+      completedLate: false,
+      reported: false,
+      declaredResult: null,
+      riskLevel: null,
+      reportNote: null,
+      carryover: { required: false, reason: null, targetRoundId: null },
+      ...overrides,
+    })
+    const tasks = [
+      cycleTask({ taskId: 'task-done', roundId: 'round-done', title: 'Task DONE', taskStatus: 'DONE', timeliness: 'ON_TIME_ACCEPTED', timelinessLabel: 'Hoàn thành đúng hạn' }),
+      cycleTask({ taskId: 'task-review', roundId: 'round-review', title: 'Task chờ nghiệm thu', taskStatus: 'SUBMITTED', timeliness: 'ON_TIME_PENDING_REVIEW', timelinessLabel: 'Nộp đúng hạn — chờ TL duyệt' }),
+      cycleTask({ taskId: 'task-fix', roundId: 'round-fix', title: 'Task cần sửa', taskStatus: 'FIX_REQUIRED', timeliness: 'NEEDS_REWORK', timelinessLabel: 'Cần sửa/cập nhật', review: { decision: 'FIX_REQUIRED', reviewer: MINH, reviewedAt: '2026-11-19T13:00:00Z', issueDescription: 'Bổ sung kiểm thử' } }),
+    ]
+    mockApi([['GET', dash, dashboard(GroupRole.MEMBER, { cycleTasks: tasks })], ...shellRoutes(AN, GroupRole.MEMBER)])
+    renderApp(`/groups/${GROUP_ID}`)
+
+    const section = (await screen.findByRole('heading', { name: 'Task thuộc kỳ checkpoint' })).closest('section') as HTMLElement
+    expect(within(section).getAllByRole('heading', { level: 3 }).map((heading) => heading.textContent)).toEqual([
+      'Cần xử lý trước (1)',
+      'Chờ nghiệm thu (1)',
+      'Đã DONE (1)',
+    ])
+    expect(within(section).getByText('Bổ sung kiểm thử')).toBeInTheDocument()
+    expect(within(section).getByText('Đã nộp — chờ TL duyệt')).toBeInTheDocument()
+    expect(within(section).getByText('Đã hoàn thành')).toBeInTheDocument()
+    expect(within(section).getByRole('link', { name: 'Task chờ nghiệm thu' })).toHaveAttribute(
+      'href',
+      `/groups/${GROUP_ID}/tasks/task-review?roundId=round-review`,
+    )
   })
 
   it('khối hành động chỉ hiện CTA có thật và dẫn tới S06; checkpoint hiện khung mở/chốt, nhắc 7 giờ và số đã/chưa phản hồi', async () => {

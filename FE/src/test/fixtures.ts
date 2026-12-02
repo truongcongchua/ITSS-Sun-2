@@ -339,6 +339,7 @@ export const dashboard = (role: GroupRole = GroupRole.MEMBER, overrides: Partial
     },
   ],
   myTasks: [taskSummary({ allowedActions: [TaskAction.REPORT_CHECKPOINT, TaskAction.REPORT_DIFFICULTY] })],
+  cycleTasks: [],
   nextCheckpoint: {
     cycle: cycle(3, { label: CYCLE3_REF.label }),
     myRequiredTaskCount: 3,

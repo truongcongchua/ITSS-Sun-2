@@ -9,6 +9,7 @@ import {
   ActionsBlock,
   ActivityBlock,
   CheckpointBlock,
+  CycleTasksBlock,
   HelpBlock,
   MyTasksBlock,
   PointsBlock,
@@ -108,6 +109,9 @@ export default function S03Overview() {
         </div>
         <div className={styles.areaTasks}>
           <MyTasksBlock groupId={groupId} tasks={data.myTasks} flags={data.flags} isLeader={isLeader} />
+        </div>
+        <div className={styles.areaCycleTasks}>
+          <CycleTasksBlock groupId={groupId} cycle={cycle} tasks={data.cycleTasks} />
         </div>
         <div className={styles.areaCheckpoint}>
           <CheckpointBlock groupId={groupId} checkpoint={data.nextCheckpoint} />
