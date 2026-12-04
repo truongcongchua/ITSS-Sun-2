@@ -1,5 +1,5 @@
 import { Link } from 'react-router'
-import type { CycleTaskRow, LeadPanel, ReviewQueueItem } from '@/api/types'
+import { CheckpointTaskResult, TaskStatus, TaskTimeliness, type CycleTaskRow, type LeadPanel, type ReviewQueueItem } from '@/api/types'
 import { useReviewQueue } from '@/api/tasks'
 import { paths } from '@/app/routes'
 import { InlineError, LoadingSkeleton, PointsText, StatusChip, useStatusChip } from '@/components'
@@ -29,6 +29,21 @@ function TakeoverInfo({ row }: { row: CycleTaskRow }) {
   )
 }
 
+function resultState(row: CycleTaskRow, t: ReturnType<typeof useT>) {
+  if (row.taskStatus === TaskStatus.DONE) return { label: t('overview.resultAccepted'), tone: 'success' as const }
+  if (row.taskStatus === TaskStatus.SUBMITTED) return { label: t('overview.resultPendingReview'), tone: 'pending' as const }
+  if (row.taskStatus === TaskStatus.FIX_REQUIRED || row.taskStatus === TaskStatus.UPDATE_REQUIRED) {
+    return { label: t('overview.resultNeedsWork'), tone: 'warning' as const }
+  }
+  if (row.declaredResult === CheckpointTaskResult.RESULT_MISSING || row.timeliness === TaskTimeliness.OVERDUE_NO_RESULT) {
+    return { label: t('overview.resultMissing'), tone: 'warning' as const }
+  }
+  if (row.declaredResult === CheckpointTaskResult.RESULT_SUBMITTED) {
+    return { label: t('overview.resultDeclared'), tone: 'info' as const }
+  }
+  return { label: t('overview.resultMissing'), tone: 'muted' as const }
+}
+
 function QueueList({ groupId, items }: { groupId: string; items: ReviewQueueItem[] }) {
   const chip = useStatusChip()
   const t = useT()
@@ -42,10 +57,19 @@ function QueueList({ groupId, items }: { groupId: string; items: ReviewQueueItem
           </Link>
           <p className={styles.muted}>{row.assignee.name} · {f.dateTime(row.deadline)}</p>
           <TakeoverInfo row={row} />
+          {submission?.resultNote ? <p>{submission.resultNote}</p> : null}
+          {submission ? <p className={styles.muted}>{t('overview.leadResultSubmittedAt', { at: f.dateTime(submission.submittedAt) })}</p> : null}
           {submission?.evidence.map((e) => <a key={e.url} href={e.url} target="_blank" rel="noreferrer">{e.label || e.url}</a>)}
           {row.reportNote ? <p>{row.reportNote}</p> : null}
           {row.expectedCompletionAt ? <p>{t('workflow.proposed', { at: f.dateTime(row.expectedCompletionAt) })}</p> : null}
-          {!row.reported ? <p>{t('workflow.reportMissing')}</p> : null}
+          <div className={styles.queueStatuses}>
+            <StatusChip
+              tone={row.reported ? 'success' : 'warning'}
+              size="sm"
+              label={row.reported ? t('overview.reportPresent') : t('overview.reportMissing')}
+            />
+            <StatusChip {...resultState(row, t)} size="sm" />
+          </div>
           <StatusChip tone={chip('timeliness', row.timeliness).tone} size="sm" label={row.timelinessLabel} />
         </li>
       ))}

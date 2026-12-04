@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { GroupRole, type CycleTaskRow, type LeadPanel, type ReviewQueueResponse } from '@/api/types'
 import { targetHref } from './targets'
-import { AN, BINH, CYCLE3_REF, GROUP_ID, MINH, boardRow, cycle, dashboard, memberBoard, taskSummary } from '@/test/fixtures'
+import { AN, BINH, CYCLE3_REF, GROUP_ID, MINH, boardRow, cycle, dashboard, memberBoard, submission1, taskSummary } from '@/test/fixtures'
 import { mockApi, renderApp, shellRoutes } from '@/test/renderApp'
 
 afterEach(() => vi.unstubAllGlobals())
@@ -67,6 +67,12 @@ describe('S03 — Tổng quan nhóm (Member)', () => {
       riskLevel: null,
       reportNote: null,
       carryover: { required: false, reason: null, targetRoundId: null },
+      originalAssignee: AN,
+      currentExecutor: AN,
+      points: null,
+      takeover: false,
+      takeoverLabel: null,
+      supportWorkId: null,
       ...overrides,
     })
     const tasks = [
@@ -263,7 +269,7 @@ describe('S03 — Tổng quan nhóm (TL)', () => {
           completedAt: null,
           acceptedAt: null,
           completedLate: false,
-          reported: true,
+          reported: false,
           declaredResult: 'RESULT_SUBMITTED',
           riskLevel: 'ON_TRACK',
           reportNote: null,
@@ -275,11 +281,46 @@ describe('S03 — Tổng quan nhóm (TL)', () => {
           takeoverLabel: null,
           supportWorkId: null,
         },
-        submission: null,
+        submission: submission1,
         canReviewNow: true,
       },
     ],
-    carryoverRequired: [],
+    carryoverRequired: [
+      {
+        row: {
+          taskId: 'task-2',
+          roundId: 'round-2',
+          roundNo: 1,
+          title: 'Task có báo cáo nhưng chưa có kết quả',
+          assignee: AN,
+          handedOverTo: null,
+          deadline: '2026-11-18T13:00:00Z',
+          difficulty: 'MEDIUM',
+          taskStatus: 'IN_PROGRESS',
+          timeliness: 'OVERDUE_NO_RESULT',
+          timelinessLabel: 'Quá hạn — chưa có kết quả',
+          isLate: true,
+          submittedAt: null,
+          review: null,
+          completedAt: null,
+          acceptedAt: null,
+          completedLate: false,
+          reported: true,
+          declaredResult: 'RESULT_MISSING',
+          riskLevel: null,
+          reportNote: null,
+          carryover: { required: true, reason: 'NOT_SUBMITTED', targetRoundId: null },
+          originalAssignee: AN,
+          currentExecutor: AN,
+          points: null,
+          takeover: false,
+          takeoverLabel: null,
+          supportWorkId: null,
+        },
+        submission: null,
+        canReviewNow: false,
+      },
+    ],
     reviewed: [],
   }
 
@@ -298,6 +339,12 @@ describe('S03 — Tổng quan nhóm (TL)', () => {
     expect(within(lead).getByText(/Kỳ 3 đã chốt: 4\/5 thành viên đã báo cáo/)).toBeInTheDocument()
     expect(within(lead).getByText('Chưa có cập nhật: Dung')).toBeInTheDocument()
     expect(await within(lead).findByText('Chờ bạn duyệt')).toBeInTheDocument()
+    expect(within(lead).getByText('Thiếu báo cáo checkpoint')).toBeInTheDocument()
+    expect(within(lead).getByText('Đã nộp kết quả · chờ nghiệm thu')).toBeInTheDocument()
+    expect(within(lead).getByText(submission1.resultNote!)).toBeInTheDocument()
+    expect(within(lead).getByRole('link', { name: 'PR #7' })).toHaveAttribute('href', 'https://github.com/x/y/pull/7')
+    expect(within(lead).getByText('Đã báo cáo checkpoint')).toBeInTheDocument()
+    expect(within(lead).getByText('Chưa có kết quả')).toBeInTheDocument()
     expect(within(lead).getAllByRole('link', { name: 'Thiết kế API' }).length).toBeGreaterThanOrEqual(2)
   })
 
